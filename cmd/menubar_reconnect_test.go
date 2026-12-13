@@ -63,3 +63,18 @@ func TestMenubarReconnectCommandRunsLoginForDisplayedAccount(t *testing.T) {
 		t.Fatal("expected unknown account to be rejected, not logged in to the default home")
 	}
 }
+
+func TestMenubarAntigravityReconnectRoutesToExplicitUsage(t *testing.T) {
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	command, err := menubarReconnectCommand("antigravity")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := buildMenubarExecCommand(executable, "usage", "reconnect", "antigravity")
+	if command != want {
+		t.Fatalf("reconnect route = %q, want %q", command, want)
+	}
+}

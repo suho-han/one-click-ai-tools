@@ -753,7 +753,7 @@ func setupTokens(tools []string) error {
 			fmt.Println("✓ Command Code: Remote billing API (run 'commandcode login' or set COMMAND_CODE_API_KEY)")
 		case "agy":
 			needsGeminiAuth = true
-			fmt.Println("✓ Antigravity CLI: Quota parsed from 'agy --print /usage'")
+			fmt.Println("✓ Antigravity CLI: Cached quota; refresh with 'oct usage reconnect antigravity'")
 		case "opencode":
 			fmt.Println("✓ OpenCode: Local session logs (~/.opencode/sessions or ~/.config/opencode/sessions)")
 		case "codex":
@@ -812,7 +812,7 @@ func setupTokens(tools []string) error {
 			fmt.Println("Claude Code: Run 'claude auth login' to authenticate the Claude CLI.")
 		}
 		if needsGeminiAuth {
-			fmt.Println("Antigravity CLI: Run 'agy' once to authenticate the CLI; oct parses 'agy --print /usage'.")
+			fmt.Println("Antigravity CLI: Run 'oct usage reconnect antigravity' in a terminal to authenticate and refresh cached quota.")
 		}
 	}
 	return nil

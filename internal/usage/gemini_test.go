@@ -34,8 +34,8 @@ func withMockAntigravityUsageCommand(t *testing.T, output string, err error) fun
 	t.Cleanup(func() { antigravityUsageCommandOutput = old })
 	antigravityUsageCommandOutput = func(ctx context.Context, timeout time.Duration, name string, args ...string) (string, error) {
 		calls++
-		if timeout != 20*time.Second {
-			t.Fatalf("timeout = %v, want 20s", timeout)
+		if timeout != 2*time.Minute {
+			t.Fatalf("timeout = %v, want 2m", timeout)
 		}
 		if name != "agy" {
 			t.Fatalf("command = %q, want agy", name)
@@ -48,11 +48,21 @@ func withMockAntigravityUsageCommand(t *testing.T, output string, err error) fun
 	return func() int { return calls }
 }
 
-func TestAntigravityCacheSerializesProcesses(t *testing.T) {
+func TestAntigravityCacheSerializesExplicitReconnects(t *testing.T) {
 	if path := os.Getenv("OCT_ANTIGRAVITY_LOCK_TEST_CACHE"); path != "" {
 		antigravityCachePath = func() string { return path }
 		counter := os.Getenv("OCT_ANTIGRAVITY_LOCK_TEST_COUNT")
 		antigravityUsageCommandOutput = func(context.Context, time.Duration, string, ...string) (string, error) {
+			// An exclusive sentinel makes overlapping reconnects fail even
+			// though both explicit requests are expected to run eventually.
+			active, err := os.OpenFile(counter+".active", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+			if err != nil {
+				return "", err
+			}
+			if err := active.Close(); err != nil {
+				return "", err
+			}
+			defer os.Remove(counter + ".active")
 			file, err := os.OpenFile(counter, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 			if err != nil {
 				return "", err
@@ -84,7 +94,7 @@ func TestAntigravityCacheSerializesProcesses(t *testing.T) {
 	counter := filepath.Join(dir, "runs")
 	var commands []*exec.Cmd
 	for range 2 {
-		command := exec.CommandContext(t.Context(), executable, "-test.run=^TestAntigravityCacheSerializesProcesses$")
+		command := exec.CommandContext(t.Context(), executable, "-test.run=^TestAntigravityCacheSerializesExplicitReconnects$")
 		command.Env = append(os.Environ(),
 			"OCT_ANTIGRAVITY_LOCK_TEST_CACHE="+cache,
 			"OCT_ANTIGRAVITY_LOCK_TEST_COUNT="+counter,
@@ -103,8 +113,8 @@ func TestAntigravityCacheSerializesProcesses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(runs) != "x" {
-		t.Fatalf("concurrent processes launched agy %d times, want once", len(runs))
+	if string(runs) != "xx" {
+		t.Fatalf("concurrent processes launched agy %d times, want twice", len(runs))
 	}
 }
 
@@ -143,10 +153,10 @@ func TestParseAntigravityCLIUsage(t *testing.T) {
 	}
 }
 
-func TestFetchAntigravityUsageUsesAgyPrintUsage(t *testing.T) {
+func TestReconnectAntigravityUsageUsesAgyPrintUsage(t *testing.T) {
 	withMockAntigravityUsageCommand(t, "Gemini Models\tWeekly Limit Remaining\t100%\t2026-09-10T17:41:25Z\nClaude and GPT models\tWeekly Limit Remaining\t87.5%\t2026-09-10T17:41:25Z\n", nil)
 
-	result := FetchAntigravityUsage(t.Context())
+	result := ReconnectAntigravityUsage(t.Context())
 	if result.Provider != "antigravity" {
 		t.Fatalf("expected provider antigravity, got %q", result.Provider)
 	}
@@ -214,7 +224,7 @@ func TestParseAntigravityCLIUsageMultiWindowAndSpecificModel(t *testing.T) {
 	}
 }
 
-func TestFetchAntigravityUsageAllQuotas(t *testing.T) {
+func TestReconnectAntigravityUsageAllQuotas(t *testing.T) {
 	output := strings.Join([]string{
 		"Quota:",
 		"Gemini Models          Weekly Limit Remaining       82%   2026-11-30 12:44 KST",
@@ -225,7 +235,7 @@ func TestFetchAntigravityUsageAllQuotas(t *testing.T) {
 	}, "\n") + "\n"
 	withMockAntigravityUsageCommand(t, output, nil)
 
-	result := FetchAntigravityUsage(t.Context())
+	result := ReconnectAntigravityUsage(t.Context())
 	if result.Status != "ok" {
 		t.Fatalf("status = %q, want ok", result.Status)
 	}
@@ -293,10 +303,10 @@ func TestNormalizeAntigravityResetTime(t *testing.T) {
 	}
 }
 
-func TestFetchAntigravityUsageNoCLIUsage(t *testing.T) {
+func TestReconnectAntigravityUsageNoCLIUsage(t *testing.T) {
 	withMockAntigravityUsageCommand(t, "", errors.New("agy failed"))
 
-	result := FetchAntigravityUsage(t.Context())
+	result := ReconnectAntigravityUsage(t.Context())
 	if result.Status != "warn" {
 		t.Fatalf("expected warn status, got %q", result.Status)
 	}
@@ -314,12 +324,13 @@ func TestFetchAntigravityUsageNoCLIUsage(t *testing.T) {
 func TestFetchGeminiUsageDelegatesToAntigravity(t *testing.T) {
 	withMockAntigravityUsageCommand(t, "Gemini Models\tWeekly Limit Remaining\t99%\t2026-09-10T17:41:25Z\n", nil)
 
+	saveAntigravityLastGoodUsage(map[string]string{"model:Gemini": "1.0"}, nil, time.Now())
 	result := FetchGeminiUsage(t.Context())
 	if result.Provider != "antigravity" {
 		t.Fatalf("expected provider antigravity, got %q", result.Provider)
 	}
-	if !strings.EqualFold(result.Source, "agy-cli") {
-		t.Fatalf("expected agy-cli source, got %q", result.Source)
+	if !strings.EqualFold(result.Source, "cache") {
+		t.Fatalf("expected cache source, got %q", result.Source)
 	}
 }
 
@@ -347,12 +358,12 @@ func TestIsAntigravityAuthFailure(t *testing.T) {
 	}
 }
 
-func TestFetchAntigravityUsageAuthFailureBacksOff(t *testing.T) {
+func TestReconnectAntigravityUsageAuthFailureHoldsAutomaticPolls(t *testing.T) {
 	calls := withMockAntigravityUsageCommand(t,
 		"Print mode: not logged in and no controlling terminal; cannot complete interactive login",
 		errors.New("exit status 1"))
 
-	first := FetchAntigravityUsage(t.Context())
+	first := ReconnectAntigravityUsage(t.Context())
 	if first.Status != "warn" || !first.AuthRequired {
 		t.Fatalf("expected reconnect warning, got %+v", first)
 	}
@@ -377,27 +388,21 @@ func TestFetchAntigravityUsageAuthFailureBacksOff(t *testing.T) {
 	}
 }
 
-func TestAntigravityUsageReportsAuthWhenAgyWaitsForSignIn(t *testing.T) {
+func TestReconnectReportsAuthWhenAgyWaitsForSignIn(t *testing.T) {
 	withRedirectedAntigravityCache(t)
 	oldCommand := antigravityUsageCommandOutput
 	t.Cleanup(func() { antigravityUsageCommandOutput = oldCommand })
-	antigravityUsageCommandOutput = func(ctx context.Context, timeout time.Duration, _ string, _ ...string) (string, error) {
-		child, cancel := context.WithTimeout(ctx, timeout)
-		defer cancel()
-		<-child.Done()
-		return "Authentication required. Please visit the URL to log in:", child.Err()
+	ctx, cancel := context.WithCancel(t.Context())
+	antigravityUsageCommandOutput = func(ctx context.Context, _ time.Duration, _ string, _ ...string) (string, error) {
+		// Cancel once the command starts, after the cache lock has been acquired.
+		cancel()
+		<-ctx.Done()
+		return "Authentication required. Please visit the URL to log in:", ctx.Err()
 	}
-
-	ctx, cancel := context.WithTimeout(t.Context(), 1200*time.Millisecond)
 	defer cancel()
-	finished := make(chan struct{})
-	result := fetchWithDeadline(ctx, "antigravity", func(ctx context.Context) UsageResult {
-		defer close(finished)
-		return FetchAntigravityUsage(ctx)
-	})
-	<-finished
+	result := ReconnectAntigravityUsage(ctx)
 	if result.Status != "warn" || !result.AuthRequired {
-		t.Fatalf("expected a reconnect warning, not a usage timeout: %+v", result)
+		t.Fatalf("expected reconnect warning: %+v", result)
 	}
 }
 
@@ -426,20 +431,20 @@ func TestFetchAntigravityUsageAuthFailureServesCachedUsage(t *testing.T) {
 	}
 }
 
-func TestFetchAntigravityUsageMinIntervalServesCache(t *testing.T) {
+func TestReconnectThenAutomaticPollServesCache(t *testing.T) {
 	calls := withMockAntigravityUsageCommand(t,
 		"Gemini Models\tWeekly Limit Remaining\t99%\t2026-09-10T17:41:25Z\n", nil)
 
-	first := FetchAntigravityUsage(t.Context())
+	first := ReconnectAntigravityUsage(t.Context())
 	if first.Status != "ok" || first.Source != "agy-cli" {
 		t.Fatalf("expected live ok result, got status %q source %q", first.Status, first.Source)
 	}
 
-	// A second refresh within the min interval is served from the cache
+	// An automatic refresh is served from the cache
 	// without invoking agy again.
 	second := FetchAntigravityUsage(t.Context())
 	if calls() != 1 {
-		t.Fatalf("expected min interval to suppress second agy run, got %d invocations", calls())
+		t.Fatalf("expected automatic poll to skip agy, got %d invocations", calls())
 	}
 	if second.Status != "ok" || second.Source != "cache" || second.AuthRequired {
 		t.Fatalf("expected healthy cached result, got %+v", second)
@@ -452,39 +457,38 @@ func TestFetchAntigravityUsageMinIntervalServesCache(t *testing.T) {
 	}
 }
 
-func TestFetchAntigravityUsageRerunsAfterMinInterval(t *testing.T) {
+func TestAutomaticPollServesTenMinuteOldCache(t *testing.T) {
 	calls := withMockAntigravityUsageCommand(t,
 		"Gemini Models\tWeekly Limit Remaining\t99%\t2026-09-10T17:41:25Z\n", nil)
 
-	// Seed an old last-good entry so the min interval has elapsed.
+	// Last-good data remains available beyond the old five-minute interval.
 	writeAntigravityUsageCache(antigravityUsageCacheEntry{
 		FetchedAtMs: time.Now().Add(-10 * time.Minute).UnixMilli(),
 		Buckets:     map[string]string{"model:Gemini": "2.0"},
 	})
 	result := FetchAntigravityUsage(t.Context())
-	if calls() != 1 {
-		t.Fatalf("expected a fresh agy run, got %d invocations", calls())
+	if calls() != 0 {
+		t.Fatalf("expected no automatic agy run, got %d invocations", calls())
 	}
-	if result.Status != "ok" || result.Source != "agy-cli" {
-		t.Fatalf("expected live result after hold expired, got status %q source %q", result.Status, result.Source)
+	if result.Status != "ok" || result.Source != "cache" {
+		t.Fatalf("expected cached result, got status %q source %q", result.Status, result.Source)
 	}
-	if result.Buckets["model:Gemini 7d"] != "1.0" {
-		t.Fatalf("expected fresh bucket from 99%% remaining, got %q", result.Buckets["model:Gemini 7d"])
+	if result.Buckets["model:Gemini"] != "2.0" {
+		t.Fatalf("expected cached bucket 2.0, got %q", result.Buckets["model:Gemini"])
 	}
 }
 
-func TestFetchAntigravityUsageUpgradesUnversionedCacheEvenWithinMinInterval(t *testing.T) {
+func TestReconnectUpgradesUnversionedCache(t *testing.T) {
 	calls := withMockAntigravityUsageCommand(t,
 		"Gemini Models\tWeekly Limit Remaining\t82%\t2026-11-30 12:44 KST\n"+
 			"Gemini Models\tFive Hour Limit Remaining\t44%\t2026-11-23 17:44 KST\n", nil)
 
-	// An unversioned cache entry (written before multi-window parsing) must
-	// not suppress a fresh agy run during the 5-minute min interval.
+	// Explicit reconnect upgrades legacy quotas to dev multi-window parsing.
 	writeAntigravityUsageCache(antigravityUsageCacheEntry{
 		FetchedAtMs: time.Now().Add(-30 * time.Second).UnixMilli(),
 		Buckets:     map[string]string{"model:Gemini": "56.0"},
 	})
-	result := FetchAntigravityUsage(t.Context())
+	result := ReconnectAntigravityUsage(t.Context())
 	if calls() != 1 {
 		t.Fatalf("expected unversioned cache to trigger a fresh agy run, got %d invocations", calls())
 	}
@@ -493,17 +497,16 @@ func TestFetchAntigravityUsageUpgradesUnversionedCacheEvenWithinMinInterval(t *t
 	}
 }
 
-func TestFetchAntigravityUsageSuccessClearsBackoff(t *testing.T) {
+func TestReconnectAntigravityUsageSuccessClearsAuthHold(t *testing.T) {
 	calls := withMockAntigravityUsageCommand(t,
 		"Gemini Models\tWeekly Limit Remaining\t99%\t2026-09-10T17:41:25Z\n", nil)
 
-	// A stale backoff (already expired) must not block, and a successful
-	// fetch must clear the recorded reason.
-	markAntigravityAuthFailure(time.Now().Add(-antigravityAuthBackoff), "old failure")
+	// An explicit reconnect retries even an expired legacy failure record.
+	markAntigravityAuthFailure(time.Now().Add(-24*time.Hour), "old failure")
 
-	result := FetchAntigravityUsage(t.Context())
+	result := ReconnectAntigravityUsage(t.Context())
 	if calls() != 1 {
-		t.Fatalf("expected agy to run after backoff expiry, got %d invocations", calls())
+		t.Fatalf("expected explicit reconnect to retry the auth failure, got %d invocations", calls())
 	}
 	if result.Status != "ok" || result.Source != "agy-cli" {
 		t.Fatalf("expected live ok result, got status %q source %q", result.Status, result.Source)

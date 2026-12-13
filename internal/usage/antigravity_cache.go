@@ -3,38 +3,18 @@ package usage
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/suho-han/one-click-ai-tools/internal/fsutil"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/suho-han/one-click-ai-tools/internal/fsutil"
 )
 
-// Antigravity usage comes from `agy --print /usage`, which boots a full CLI
-// session (language server, loadCodeAssist, keychain token refresh) on every
-// call, and the menubar refreshes every minute. Two guards keep that poll
-// from destabilizing the agy credentials it depends on:
-//
-//   - a minimum re-fetch interval: a real `agy` run happens at most once per
-//     antigravityMinFetchInterval, with the last good numbers served from
-//     this cache in between (each run races the VS Code extension's
-//     `agy --hub` process for OAuth token refreshes, and losing that race
-//     is how the stored credentials end up inconsistent).
-//   - an auth-failure backoff: when the run fails with auth-indicative
-//     output, polling is paused for antigravityAuthBackoff instead of
-//     re-triggering the failing login path every refresh. The user is told
-//     to re-authenticate once in a terminal.
-//
-// The file follows the Claude usage cache pattern (claude_usage_cache.go).
-
-const (
-	antigravityMinFetchInterval = 5 * time.Minute
-	antigravityAuthBackoff      = 30 * time.Minute
-	// antigravityCacheMaxAge caps how long a cached fetch is served; older
-	// entries fall through to the warn state rather than showing stale data.
-	antigravityCacheMaxAge = 6 * time.Hour
-)
+// Automatic polls only read this cache; explicit reconnect owns refreshes.
+// Legacy backoff fields remain compatible, but auth failures never expire.
+const antigravityCacheMaxAge = 6 * time.Hour
 
 type antigravityUsageCacheEntry struct {
 	SchemaVersion  int               `json:"schemaVersion,omitempty"`
@@ -91,8 +71,7 @@ func saveAntigravityLastGoodUsage(buckets, resets map[string]string, now time.Ti
 	if len(buckets) == 0 {
 		return
 	}
-	// A success also clears any pending auth backoff: the token evidently
-	// works again (e.g. the user re-authenticated in a terminal).
+	// Only a successful explicit reconnect clears the auth hold.
 	writeAntigravityUsageCache(antigravityUsageCacheEntry{
 		SchemaVersion: antigravityCacheSchemaVersion,
 		FetchedAtMs:   now.UnixMilli(),
@@ -101,23 +80,13 @@ func saveAntigravityLastGoodUsage(buckets, resets map[string]string, now time.Ti
 	})
 }
 
-// antigravityFetchHold returns the reason to skip a live fetch, if any,
-// and whether the hold is for an authentication failure.
-func antigravityFetchHold(entry antigravityUsageCacheEntry, now time.Time) (reason string, authRequired bool) {
-	if entry.BackoffUntilMs != 0 {
-		if remaining := time.UnixMilli(entry.BackoffUntilMs).Sub(now); remaining > 0 {
-			return fmt.Sprintf("Antigravity auth check paused; reconnect or retry in %d min",
-				int(remaining.Minutes())+1), true
-		}
+// antigravityFetchHold keeps even expired legacy auth records held until a
+// successful explicit reconnect. Never expose legacy raw diagnostic strings.
+func antigravityFetchHold(entry antigravityUsageCacheEntry) (reason string, authRequired bool) {
+	if entry.BackoffUntilMs != 0 || entry.BackoffReason != "" {
+		return "Antigravity auth check paused; run `oct usage reconnect antigravity` in a terminal to re-authenticate", true
 	}
-	if entry.FetchedAtMs != 0 && entry.SchemaVersion == antigravityCacheSchemaVersion {
-		elapsed := now.Sub(time.UnixMilli(entry.FetchedAtMs))
-		if elapsed < antigravityMinFetchInterval {
-			return fmt.Sprintf("last refresh %s ago (min interval %s)",
-				elapsed.Round(time.Second), antigravityMinFetchInterval), false
-		}
-	}
-	return "", false
+	return "Run `oct usage reconnect antigravity` in a terminal to refresh cached usage", false
 }
 
 // serveAntigravityCachedUsage turns the last good buckets into a result while
@@ -156,12 +125,12 @@ func maxAntigravityBucketUsed(buckets map[string]string) string {
 	return fmt.Sprintf("%.1f", maxUsed)
 }
 
-// markAntigravityAuthFailure records the failed login and schedules the
-// backoff window, keeping the last-good buckets for later runs to serve.
+// markAntigravityAuthFailure records an indefinite hold while preserving quotas.
+// The legacy deadline is retained for older installed readers.
 func markAntigravityAuthFailure(now time.Time, detail string) {
 	entry := readAntigravityUsageCache()
-	entry.BackoffUntilMs = now.Add(antigravityAuthBackoff).UnixMilli()
-	entry.BackoffReason = detail
+	entry.BackoffUntilMs = now.Add(30 * time.Minute).UnixMilli()
+	entry.BackoffReason = antigravityAuthFailureDetail(detail, nil)
 	if entry.FetchedAtMs == 0 {
 		entry.FetchedAtMs = now.UnixMilli()
 	}
@@ -182,6 +151,10 @@ var antigravityAuthFailureMarkers = []string{
 	"failed to open browser",
 	"could not open browser automatically",
 	"oauth-callback",
+	"not authenticated",
+	"triggering interactive oauth",
+	"waiting for authentication",
+	"paste the authorization code",
 }
 
 // isAntigravityAuthFailure classifies an `agy --print /usage` run as an
@@ -199,26 +172,17 @@ func isAntigravityAuthFailure(output string, err error) bool {
 	return false
 }
 
-// antigravityAuthFailureDetail condenses the failing run's output into a
-// short reason for the backoff record and user-facing message.
+// antigravityAuthFailureDetail returns only a fixed marker. Diagnostics can
+// contain OAuth URLs, state, or codes and must never be persisted.
 func antigravityAuthFailureDetail(output string, err error) string {
-	for _, line := range strings.Split(output, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-		lowered := strings.ToLower(line)
-		for _, marker := range antigravityAuthFailureMarkers {
-			if strings.Contains(lowered, marker) {
-				// Cut on a rune boundary: agy output can carry multi-byte
-				// text, and a raw byte slice would leave invalid UTF-8 in
-				// the backoff record and the user-facing message.
-				return truncateAtRuneBoundary(line, 120)
-			}
-		}
-	}
+	combined := strings.ToLower(output)
 	if err != nil {
-		return truncateAtRuneBoundary(err.Error(), 120)
+		combined += "\n" + strings.ToLower(err.Error())
+	}
+	for _, marker := range antigravityAuthFailureMarkers {
+		if strings.Contains(combined, marker) {
+			return marker
+		}
 	}
 	return "authentication failed"
 }
