@@ -56,6 +56,7 @@ instead.
 - [code_review_2026-09-10.md](code_review_2026-09-10.md): first audit pass (top-10 backlog; v0.1.5 baseline)
 - [improvement_plan_2026-09-10.md](improvement_plan_2026-09-10.md): execution plan for the first pass's Top 10 (executed; still-open 4-B / 4-C release items)
 - [code_review_2026-09-11.md](code_review_2026-09-11.md): second audit pass (error handling + inefficiencies); fixes landed and pushed
+- [code_review_2026-12-14.md](code_review_2026-12-14.md): CLI and menubar visual QA, Antigravity reconnect, feedback log handling
 
 ## Planning & Execution Archives — 2026-06 (completed)
 
