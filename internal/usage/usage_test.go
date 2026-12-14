@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/spf13/viper"
 )
 
@@ -457,5 +458,29 @@ func TestSharedUsageDisplay(t *testing.T) {
 	}
 	if !reflect.DeepEqual(metrics, fixture.Expected.Metrics) {
 		t.Errorf("metrics=%v, want %v", metrics, fixture.Expected.Metrics)
+	}
+}
+
+func TestTableFitsDisplayCells(t *testing.T) {
+	t.Setenv("LC_ALL", "en_US.UTF-8")
+	t.Setenv("TERM", "xterm")
+	t.Setenv("OCT_NO_ICONS", "")
+	for _, width := range []int{40, 55, 80, 120} {
+		t.Setenv("COLUMNS", fmt.Sprint(width))
+		var buf bytes.Buffer
+		RenderTable(&buf, []UsageResult{
+			{Provider: "Antigravity", Unit: "percent", Status: "ok", Buckets: map[string]string{"5h": "0.0", "7d": "20.0", "1m": "50.0"}},
+			{Provider: "codex:개발팀", Status: "warn", Plan: "e\u0301quipe", Message: "사용량이 높음. 남은 한도 확인 필요"},
+			{Provider: strings.Repeat("🧩", 60), Status: strings.Repeat("x", 60), Message: "first\n\x1b[2Jsecond"},
+		})
+		out := ansi.Strip(buf.String())
+		if strings.Contains(buf.String(), "\x1b[2J") || !strings.Contains(out, "확인 필요") || !strings.Contains(out, "1m 50.0% left") {
+			t.Fatalf("lost data or embedded controls:\n%s", out)
+		}
+		for _, line := range strings.Split(out, "\n") {
+			if line != "" && ansi.StringWidth(line) != min(width, 92) {
+				t.Fatalf("width %d: misaligned line %q", width, line)
+			}
+		}
 	}
 }

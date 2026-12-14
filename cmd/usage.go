@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 	"github.com/suho-han/one-click-ai-tools/internal/notify"
+	"github.com/suho-han/one-click-ai-tools/internal/ui"
 	"github.com/suho-han/one-click-ai-tools/internal/update"
 	"github.com/suho-han/one-click-ai-tools/internal/usage"
 )
@@ -271,7 +272,12 @@ Legacy aliases 'gemini' and 'gemini-cli' still map to 'agy' for compatibility.`,
 			} else {
 				usage.PrintTableWithTrends(fm.results, trends, time.Now())
 			}
-			fmt.Println("\nTip: Run 'oct usage --help' for authentication instructions.")
+			const tip = "Tip: Run 'oct usage --help' for authentication instructions."
+			if ui.TerminalWidth(os.Stdout) < len(tip) {
+				fmt.Println("\nAuth help: oct usage --help")
+			} else {
+				fmt.Println("\n" + tip)
+			}
 		}
 		return nil
 	},

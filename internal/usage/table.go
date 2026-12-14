@@ -4,10 +4,12 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/charmbracelet/x/ansi"
+	"github.com/suho-han/one-click-ai-tools/internal/ui"
 )
 
 func PrintTable(results []UsageResult) {
@@ -25,7 +27,7 @@ func PrintTableWithTrends(results []UsageResult, trends []*HistoryTrend, now tim
 
 // RenderTableWithTrends adds an ETA row to each card when trends is non-nil.
 func RenderTableWithTrends(w io.Writer, results []UsageResult, trends []*HistoryTrend, now time.Time) {
-	width := terminalWidth()
+	width := ui.TerminalWidth(w)
 
 	cardWidth := tableCardWidth(width)
 	for i, r := range results {
@@ -115,15 +117,6 @@ func isTruthy(v string) bool {
 	}
 }
 
-func terminalWidth() int {
-	if raw := strings.TrimSpace(os.Getenv("COLUMNS")); raw != "" {
-		if n, err := strconv.Atoi(raw); err == nil && n >= 40 {
-			return n
-		}
-	}
-	return 100
-}
-
 func tableMessageWidth(width int) int {
 	switch {
 	case width <= 80:
@@ -162,8 +155,8 @@ func truncateAtRuneBoundary(s string, max int) string {
 
 func tableCardWidth(width int) int {
 	switch {
-	case width < 56:
-		return 56
+	case width < 40:
+		return 40
 	case width > 92:
 		return 92
 	default:
@@ -188,25 +181,37 @@ func renderProviderCard(w io.Writer, r UsageResult, cardWidth int, eta string) {
 		if i == 0 {
 			key = "Quota"
 		}
-		fmt.Fprintln(w, cardKeyValueLine(key, line, innerWidth, ""))
+		// Keep every quota window visible even when the combined line
+		// does not fit a narrow card.
+		if ansi.StringWidth(line) > innerWidth-10 {
+			for _, part := range strings.Split(line, " · ") {
+				fmt.Fprintln(w, cardKeyValueLine(key, part, innerWidth, ""))
+				key = ""
+			}
+		} else {
+			fmt.Fprintln(w, cardKeyValueLine(key, line, innerWidth, ""))
+		}
 	}
 	if eta != "" {
 		fmt.Fprintln(w, cardKeyValueLine("ETA", eta, innerWidth, ""))
 	}
 	fmt.Fprintln(w, cardKeyValueLine("Source", tableSourceLabel(r.Source), innerWidth, ""))
-	if msg := strings.TrimSpace(r.Message); msg != "" {
-		fmt.Fprintln(w, cardKeyValueLine("Note", truncateText(msg, innerWidth-10), innerWidth, r.Status))
+	if msg := ui.SingleLine(r.Message); msg != "" {
+		// Give short messages a second line on narrow screens while
+		// keeping verbose provider errors bounded.
+		first, rest, _ := strings.Cut(ansi.Wrap(msg, innerWidth-10, ""), "\n")
+		fmt.Fprintln(w, cardKeyValueLine("Note", first, innerWidth, r.Status))
+		if rest != "" {
+			fmt.Fprintln(w, cardKeyValueLine("", rest, innerWidth, r.Status))
+		}
 	}
 	fmt.Fprintf(w, "╰%s╯\n", strings.Repeat("─", innerWidth))
 }
 
 func cardTitleLine(providerLabel, provider, statusLabel, status string, innerWidth int) string {
-	left := " " + providerLabel
-	right := statusLabel + " "
-	gap := innerWidth - utf8.RuneCountInString(left) - utf8.RuneCountInString(right)
-	if gap < 1 {
-		gap = 1
-	}
+	right := ui.Cell(statusLabel, innerWidth/2) + " "
+	left := " " + ui.Cell(providerLabel, innerWidth-ansi.StringWidth(right)-2)
+	gap := innerWidth - ansi.StringWidth(left) - ansi.StringWidth(right)
 	return "│" +
 		colorizeProvider(left, provider) +
 		strings.Repeat(" ", gap) +
@@ -216,19 +221,12 @@ func cardTitleLine(providerLabel, provider, statusLabel, status string, innerWid
 
 func cardKeyValueLine(key, value string, innerWidth int, statusForValue string) string {
 	keyLabel := fmt.Sprintf(" %-7s", key)
-	value = strings.TrimSpace(value)
+	maxValueWidth := innerWidth - ansi.StringWidth(keyLabel) - 2
+	value = ui.Cell(value, maxValueWidth)
 	if value == "" {
 		value = "—"
 	}
-	maxValueWidth := innerWidth - utf8.RuneCountInString(keyLabel) - 1
-	if maxValueWidth < 1 {
-		maxValueWidth = 1
-	}
-	value = truncateText(value, maxValueWidth)
-	padding := innerWidth - utf8.RuneCountInString(keyLabel) - 1 - utf8.RuneCountInString(value)
-	if padding < 0 {
-		padding = 0
-	}
+	padding := maxValueWidth + 1 - ansi.StringWidth(value)
 	if statusForValue != "" {
 		value = colorizeMessage(value, statusForValue)
 	}
