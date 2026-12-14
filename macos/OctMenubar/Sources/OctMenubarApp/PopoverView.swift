@@ -35,7 +35,7 @@ struct PopoverView: View {
             get: { viewModel.reconnectError != nil },
             set: { if !$0 { viewModel.reconnectError = nil } }
         )) {
-            Button("OK", role: .cancel) {}
+            Button("Dismiss", role: .cancel) {}
         } message: {
             Text(viewModel.reconnectError ?? "")
         }
@@ -48,8 +48,9 @@ struct PopoverView: View {
             HeaderView(snapshot: viewModel.snapshot, releaseMonitor: releaseMonitor)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Spacer()
-            ProgressView()
+            DelayedProgressView()
                 .controlSize(.large)
+                .accessibilityLabel("Loading usage")
             Spacer()
         }
         .padding(16)
@@ -97,7 +98,7 @@ struct PopoverView: View {
                     set: { shown in if !shown { viewModel.cancelResetCredit() } }
                 )
             ) {
-                Button("Use 1 Reset Credit") { viewModel.confirmResetCredit() }
+                Button("Use 1 Reset Credit", role: .destructive) { viewModel.confirmResetCredit() }
                 Button("Cancel", role: .cancel) {}
             } message: {
                 Text("One of \(viewModel.pendingResetCreditCard?.resetCredits ?? 0) remaining credits will be spent to clear this account's rate-limit windows immediately. Credits do not renew.")
@@ -109,7 +110,7 @@ struct PopoverView: View {
                     set: { shown in if !shown { viewModel.resetCreditError = nil } }
                 )
             ) {
-                Button("OK", role: .cancel) {}
+                Button("Dismiss", role: .cancel) {}
             } message: {
                 Text(viewModel.resetCreditError ?? "")
             }

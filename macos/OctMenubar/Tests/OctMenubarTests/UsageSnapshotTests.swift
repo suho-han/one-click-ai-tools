@@ -1082,8 +1082,8 @@ final class UsageSnapshotTests: XCTestCase {
         // strip inside the card (title-row zIndex) and against the next
         // card in the column, which paints later and would otherwise cover
         // the overflow (card-root zIndex).
-        let zIndexRanges = source.ranges(of: ".zIndex(showsMessage ? 1 : 0)")
-        XCTAssertEqual(zIndexRanges.count, 2, "Provider card needs the bubble's zIndex at both the title row and the card root")
+        let zIndexRanges = source.ranges(of: ".zIndex(showsMessage || showsResetCreditDetails ? 1 : 0)")
+        XCTAssertEqual(zIndexRanges.count, 2, "Both message and credit bubbles must raise the title row and card root")
         if zIndexRanges.count == 2, let cardRootRange = source.range(of: ".onChange(of: isRefreshing)") {
             XCTAssertLessThan(
                 cardRootRange.lowerBound,
@@ -1145,7 +1145,7 @@ final class UsageSnapshotTests: XCTestCase {
         let popoverSource = try String(contentsOf: popoverPath, encoding: .utf8)
 
         XCTAssertTrue(popoverSource.contains("snapshot.isPlaceholder"), "provider header should branch on the initial loading state")
-        XCTAssertTrue(popoverSource.contains("ProgressView()"), "provider header should render a loading spinner while placeholder")
+        XCTAssertTrue(popoverSource.contains("DelayedProgressView()"), "provider header should render a loading spinner while placeholder")
     }
     func testUsageResponseToleratesMissingOptionalFields() throws {
         // The "new CLI, old helper" window: a future CLI may drop counts or a

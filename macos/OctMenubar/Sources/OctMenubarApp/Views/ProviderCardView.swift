@@ -35,8 +35,9 @@ struct ProviderCardView: View {
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
                         Text(provider.name)
                             .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(providerAccent)
+                            .foregroundStyle(ReadableTint(providerAccent))
                             .lineLimit(1)
+                            .help(provider.name)
 
                         if showsPlan {
                             Text("· \(provider.plan)")
@@ -61,7 +62,8 @@ struct ProviderCardView: View {
                         messageBubble(resetCreditHoverText(now: context.date))
                     }
                     .fixedSize()
-                    .alignmentGuide(.bottom) { $0[.top] - 4 }
+                    .frame(height: 0, alignment: .top)
+                    .offset(y: 4)
                     .allowsHitTesting(false)
                 }
             }
@@ -161,7 +163,8 @@ struct ProviderCardView: View {
         .overlay(alignment: .bottomTrailing) {
             if showsMessage, let message = statusBadgeMessage {
                 messageBubble(message)
-                    .offset(y: 28)
+                    .frame(height: 0, alignment: .top)
+                    .offset(y: 4)
                     .transition(.opacity)
                     .allowsHitTesting(false)
             }
@@ -176,7 +179,7 @@ struct ProviderCardView: View {
     private var statusBadgeLabel: some View {
         Text(provider.status.badgeLabel)
             .font(.system(size: 10, weight: .bold, design: .rounded))
-            .foregroundStyle(provider.status.tint)
+            .foregroundStyle(ReadableTint(provider.status.tint))
             .padding(.horizontal, 7)
             .padding(.vertical, 4)
             .background(Capsule().fill(provider.status.softBackground))
@@ -389,7 +392,7 @@ struct ProviderCardView: View {
             Text(")")
         }
         .font(.system(size: 10, weight: .semibold, design: .rounded))
-        .foregroundStyle(providerAccent)
+        .foregroundStyle(ReadableTint(providerAccent))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label == "?" ? "Reset credits unavailable" : "\(label) rate limit reset credits")
         .accessibilityHint(hint)

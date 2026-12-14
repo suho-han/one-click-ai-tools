@@ -76,7 +76,7 @@ struct SettingsConfigurationTab: View {
             ),
             presenting: failureReport
         ) { _ in
-            Button("OK", role: .cancel) {}
+            Button("Dismiss", role: .cancel) {}
         } message: { report in
             Text(report.message)
         }

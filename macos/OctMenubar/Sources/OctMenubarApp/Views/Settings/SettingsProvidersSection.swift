@@ -103,9 +103,9 @@ struct SettingsProvidersSection: View {
         if let state {
             updateStateChip(state, toolName: tool.name)
         } else if let version = tool.version {
-            Text(version.isEmpty ? "❌ not installed" : "v\(version)")
+            Text(version.isEmpty ? "Not installed" : "v\(version)")
                 .font(.system(size: 10, weight: .medium).monospacedDigit())
-                .foregroundStyle(version.isEmpty ? Color(nsColor: .systemOrange) : Color.secondary)
+                .foregroundStyle(ReadableTint(version.isEmpty ? Color(nsColor: .systemOrange) : .secondary))
                 .padding(.horizontal, 5)
                 .padding(.vertical, 1)
                 .background(
@@ -152,7 +152,7 @@ struct SettingsProvidersSection: View {
             Text(label)
         }
         .font(.system(size: 10, weight: .medium).monospacedDigit())
-        .foregroundStyle(color)
+        .foregroundStyle(ReadableTint(color))
         .padding(.horizontal, 5)
         .padding(.vertical, 1)
         .background(
@@ -293,7 +293,7 @@ struct SettingsProvidersSection: View {
         Link(destination: Self.nodeDownloadURL) {
             Image(systemName: "arrow.up.right.square")
                 .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(Color(nsColor: .systemOrange))
+                .foregroundStyle(ReadableTint(Color(nsColor: .systemOrange)))
         }
         .buttonStyle(.borderless)
         .help("npm was not found. Open nodejs.org to install Node.js (includes npm), then run the update again for \(tool.name).")

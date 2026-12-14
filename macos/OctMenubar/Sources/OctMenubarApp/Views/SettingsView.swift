@@ -13,11 +13,15 @@ struct SettingsView: View {
             settingsTabs
             unsavedChangesFooter
         }
+        .navigationTitle(selectedTab.title)
         .padding(16)
         .frame(minWidth: 640, idealWidth: 640, maxWidth: 640, minHeight: 480, alignment: .topLeading)
         .overlay {
             if selectedTab != .about && configurationStore.isLoading && configurationStore.draft == nil {
-                ProgressView("Loading configuration")
+                VStack(spacing: 8) {
+                    DelayedProgressView()
+                    Text("Loading configuration…")
+                }
             }
         }
         .onAppear {
@@ -42,7 +46,7 @@ struct SettingsView: View {
 
     private var settingsHeader: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Settings")
+            Text("Settings · \(selectedTab.title)")
                 .font(.system(size: 19, weight: .semibold))
             Text(selectedTab.summary)
                 .font(.system(size: 12, weight: .medium))

@@ -167,7 +167,7 @@ struct SettingsFeedbackMessage: View {
                 .textSelection(.enabled)
         }
         .font(.system(size: 11, weight: .medium))
-        .foregroundStyle(feedback.kind.color)
+        .foregroundStyle(ReadableTint(feedback.kind.color))
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 12)
             .padding(.vertical, compact ? 6 : 8)
