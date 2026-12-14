@@ -3,6 +3,7 @@ package usage
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -122,6 +123,7 @@ func FetchOpenCodeUsage(ctx context.Context) UsageResult {
 
 	resp, err := fetchOpenCodeGoUsage(ctx, endpoint, apiKey)
 	if err != nil {
+		result.AuthRequired = source == "auth.json" && errors.Is(err, netclient.ErrUnauthorized)
 		result.Status = "error"
 		result.Used = "n/a"
 		result.Message = fmt.Sprintf("API error: %v", err)

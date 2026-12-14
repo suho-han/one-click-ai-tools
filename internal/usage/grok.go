@@ -3,6 +3,7 @@ package usage
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -235,6 +236,7 @@ func fetchGrokUsageForHome(ctx context.Context, home string, provider string) Us
 
 	billing, err := fetchGrokBilling(ctx, billingEndpoint, token)
 	if err != nil {
+		result.AuthRequired = source == "grok:auth.json" && errors.Is(err, netclient.ErrUnauthorized)
 		result.Status = "error"
 		result.Used = "n/a"
 		result.Message = fmt.Sprintf("API error: %v", err)

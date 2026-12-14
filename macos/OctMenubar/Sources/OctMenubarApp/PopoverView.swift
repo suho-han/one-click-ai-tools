@@ -162,7 +162,7 @@ struct PopoverView: View {
                     onResetCreditTap: isCodex && provider.resetCreditTarget != nil && (provider.resetCredits ?? 0) > 0 ? { viewModel.requestResetCredit(for: provider) } : nil,
                     isSpendingResetCredit: viewModel.isSpendingResetCredit,
                     loadResetCreditDetails: isCodex ? { try await viewModel.fetchResetCreditDetails(for: provider) } : nil,
-                    onReconnect: provider.authRequired ? { viewModel.reconnect(provider) } : nil,
+                    onReconnect: provider.canReconnect ? { viewModel.reconnect(provider) } : nil,
                     isOpeningReconnectTerminal: viewModel.isOpeningReconnectTerminal
                 )
             }

@@ -3,6 +3,7 @@ package usage
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -213,6 +214,7 @@ func FetchZaiUsage(ctx context.Context) UsageResult {
 
 	resp, err := fetchZaiUsage(ctx, endpoint, token)
 	if err != nil {
+		result.AuthRequired = source == "opencode:auth.json" && errors.Is(err, netclient.ErrUnauthorized)
 		result.Status = "error"
 		result.Used = "n/a"
 		result.Message = fmt.Sprintf("API error: %v", err)

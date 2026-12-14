@@ -62,6 +62,7 @@ struct ProviderCard: Equatable, Identifiable {
     let resetCreditDetails: [ResetCreditDetail]
     let resetCreditsCachedAt: Date?
     let authRequired: Bool
+    let canReconnect: Bool
     let message: String?
 
     init(
@@ -74,6 +75,7 @@ struct ProviderCard: Equatable, Identifiable {
         resetCreditDetails: [ResetCreditDetail] = [],
         resetCreditsCachedAt: Date? = nil,
         authRequired: Bool = false,
+        canReconnect: Bool = false,
         message: String?
     ) {
         self.id = name
@@ -86,6 +88,7 @@ struct ProviderCard: Equatable, Identifiable {
         self.resetCreditDetails = resetCreditDetails
         self.resetCreditsCachedAt = resetCreditsCachedAt
         self.authRequired = authRequired
+        self.canReconnect = authRequired && canReconnect
         self.message = message
     }
 
@@ -277,6 +280,7 @@ struct UsageResponse: Decodable, Equatable {
         let status: String
         let used: String
         let authRequired: Bool
+        let canReconnect: Bool
         let unit: String
         let buckets: [String: String]?
         let bucketResets: [String: String]?
@@ -298,6 +302,7 @@ struct UsageResponse: Decodable, Equatable {
             plan = try container.decodeIfPresent(String.self, forKey: .plan)
             status = try container.decodeIfPresent(String.self, forKey: .status) ?? ""
             authRequired = try container.decodeIfPresent(Bool.self, forKey: .authRequired) ?? false
+            canReconnect = try container.decodeIfPresent(Bool.self, forKey: .canReconnect) ?? false
             used = try container.decodeIfPresent(String.self, forKey: .used) ?? "n/a"
             unit = try container.decodeIfPresent(String.self, forKey: .unit) ?? ""
             buckets = try container.decodeIfPresent([String: String].self, forKey: .buckets)
@@ -314,6 +319,7 @@ struct UsageResponse: Decodable, Equatable {
             case plan
             case status
             case authRequired = "auth_required"
+            case canReconnect = "can_reconnect"
             case used
             case unit
             case buckets
@@ -355,6 +361,7 @@ extension UsageSnapshot {
                 resetCreditDetails: result.resetCreditDetails,
                 resetCreditsCachedAt: ResetCountdown.parseResetTime(result.resetCreditsCachedAt),
                 authRequired: result.authRequired,
+                canReconnect: result.canReconnect,
                 message: composedMessage(for: result)
             )
         }

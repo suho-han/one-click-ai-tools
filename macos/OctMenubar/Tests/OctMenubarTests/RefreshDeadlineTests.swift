@@ -119,6 +119,33 @@ final class RefreshDeadlineTests: XCTestCase {
         XCTAssertEqual(viewModel.snapshot.providers.first?.status, .ok)
     }
 
+    func testOnlyActionableCardOpensOneLoginForItsAccount() async throws {
+        let stub = try writeExecutableStub(#"""
+        case "$1 $2" in
+            "usage --json")
+                echo '{"summary":{},"results":[{"provider":"kimi:work","auth_required":true,"can_reconnect":true},{"provider":"grok","auth_required":true}]}'
+                ;;
+            "menubar reconnect") echo "$3" >> "$0-logins" ;;
+            *) exit 2 ;;
+        esac
+        """#)
+        let log = URL(fileURLWithPath: stub.path + "-logins")
+        addTeardownBlock { try? FileManager.default.removeItem(at: log) }
+        let model = UsageViewModel(service: OctCLIService(executableURL: stub), configurationStore: ConfigurationStore())
+        let loaded = await waitFor(5) { !model.isRefreshing }
+        guard loaded, model.snapshot.providers.count == 2 else { return XCTFail("missing provider rows") }
+        model.reconnect(model.snapshot.providers[1])
+        XCTAssertFalse(model.isOpeningReconnectTerminal)
+        let account = model.snapshot.providers[0]
+        model.reconnect(account)
+        XCTAssertTrue(model.isOpeningReconnectTerminal)
+        model.reconnect(account)
+        let finished = await waitFor(5) { !model.isOpeningReconnectTerminal }
+        XCTAssertTrue(finished)
+        XCTAssertNil(model.reconnectError)
+        XCTAssertEqual(try String(contentsOf: log, encoding: .utf8), "kimi:work\n")
+    }
+
     func testResetCannotBeConfirmedAgainBeforePostSpendRefresh() async throws {
         let stub = try writeExecutableStub(#"""
         state="$0-state"

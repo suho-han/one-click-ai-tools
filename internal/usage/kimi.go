@@ -109,9 +109,15 @@ func resolveKimiTokenForHome(home string) (token, source string, expired bool) {
 // kimiTokenFromCredentials reads the static credential file, falling back to
 // the newest rotated OAuth env-file, under one credentials directory.
 func kimiTokenFromCredentials(credDir string) (token, source string, expired bool) {
+	// A fresh login may rotate to an env-file while leaving the old
+	// static credential behind. An expired file must not shadow it.
+	var expiredStatic string
 	if data, err := os.ReadFile(filepath.Join(credDir, "kimi-code.json")); err == nil {
 		if token := parseKimiAccessToken(data); token != "" {
-			return token, "kimi-code.json", false
+			if !kimiTokenExpired(data) {
+				return token, "kimi-code.json", false
+			}
+			expiredStatic = token
 		}
 	}
 
@@ -130,6 +136,9 @@ func kimiTokenFromCredentials(credDir string) (token, source string, expired boo
 		}
 	}
 
+	if expiredStatic != "" {
+		return expiredStatic, "kimi-code.json", true
+	}
 	return "", "", false
 }
 
@@ -271,7 +280,8 @@ func fetchKimiUsageForHome(ctx context.Context, home string, provider string) Us
 	// the actionable fix instead of surfacing the API's raw error body.
 	if expired {
 		result.Used = "n/a"
-		result.Message = "Kimi Code OAuth token expired; run 'kimi' once to refresh it, or set KIMI_CODE_API_KEY"
+		result.AuthRequired = true
+		result.Message = "Kimi Code OAuth token expired. Run 'kimi login'."
 		result.SourceDetail = fmt.Sprintf("auth_source=%s expired=true", source)
 		return result
 	}
@@ -294,6 +304,7 @@ func fetchKimiUsageForHome(ctx context.Context, home string, provider string) Us
 			}
 			return result
 		}
+		result.AuthRequired = (source == "kimi-code.json" || source == "kimi-code-env-*.json") && errors.Is(err, netclient.ErrUnauthorized)
 		result.Status = "error"
 		result.Used = "n/a"
 		result.Message = fmt.Sprintf("API error: %v", err)

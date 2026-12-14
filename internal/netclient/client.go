@@ -16,6 +16,10 @@ import (
 	"unicode/utf8"
 )
 
+// ErrUnauthorized lets callers distinguish rejected credentials from an
+// unrelated failure whose response body happens to mention a 401.
+var ErrUnauthorized = errors.New("HTTP 401")
+
 type Client struct {
 	HTTPClient *http.Client
 	MaxRetries int
@@ -198,6 +202,9 @@ func (c *Client) fetchJSON(ctx context.Context, method, url string, body []byte,
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxJSONBody))
 	if err != nil {
 		return nil, fmt.Errorf("failed to read response: %w", err)
+	}
+	if resp.StatusCode == http.StatusUnauthorized {
+		return nil, ErrUnauthorized
 	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, truncateBody(string(raw), 160))

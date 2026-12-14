@@ -229,6 +229,7 @@ Legacy aliases 'gemini' and 'gemini-cli' still map to 'agy' for compatibility.`,
 				trends = recordAndLoadTrends(cmd, results, noHistory, noTrend)
 			}
 			if outputMode == "json" {
+				markReconnectAvailability(results)
 				if err := usage.PrintJSONWithTrends(results, trends); err != nil {
 					return fmt.Errorf("print usage json: %w", err)
 				}

@@ -101,7 +101,7 @@ final class UsageViewModel: ObservableObject {
     }
 
     func reconnect(_ provider: ProviderCard) {
-        guard provider.authRequired, !isOpeningReconnectTerminal else { return }
+        guard provider.canReconnect, !isOpeningReconnectTerminal else { return }
         isOpeningReconnectTerminal = true
         Task {
             defer { isOpeningReconnectTerminal = false }

@@ -444,21 +444,32 @@ final class UsageSnapshotTests: XCTestCase {
         XCTAssertNil(snapshot.providers[1].resetCredits)
     }
 
+    @MainActor
     func testOnlyAuthenticationWarningsCanReconnect() throws {
         let json = #"""
         {
           "summary": {},
           "results": [
-            { "provider": "claude-code", "status": "error", "auth_required": true },
-            { "provider": "codex:work", "status": "ok", "used": "22", "auth_required": true },
-            { "provider": "codex:personal", "status": "warn", "message": "API rate limited" }
+            { "provider": "claude-code", "status": "error", "auth_required": true, "can_reconnect": true },
+            { "provider": "codex:work", "status": "ok", "used": "22", "auth_required": true, "can_reconnect": true },
+            { "provider": "codex:personal", "status": "warn", "message": "API rate limited" },
+            { "provider": "kimi", "status": "warn", "auth_required": true },
+            { "provider": "grok", "status": "error", "auth_required": true, "can_reconnect": false },
+            { "provider": "qwen", "status": "warn", "can_reconnect": true }
           ]
         }
         """#
         let response = try JSONDecoder().decode(UsageResponse.self, from: Data(json.utf8))
         let snapshot = UsageSnapshot.from(response: response, refreshDate: Date(), refreshInterval: 60)
-        XCTAssertEqual(snapshot.providers.map(\.status), [.warn, .warn, .warn])
-        XCTAssertEqual(snapshot.providers.filter(\.authRequired).map(\.name), ["claude-code", "codex:work"])
+        let cards = snapshot.providers
+        XCTAssertTrue(cards.allSatisfy { $0.status == .warn })
+        XCTAssertEqual(cards.filter(\.canReconnect).map(\.name), ["claude-code", "codex:work"])
+        let widths = UsageRowMetrics.columnWidths(for: cards)
+        let labels = cards.map {
+            ProviderCardView(provider: $0, columnWidths: widths, onReconnect: {}).statusBadgeText
+        }
+        XCTAssertEqual(labels, ["Re-auth", "Re-auth", "WARN", "WARN", "WARN", "WARN"])
+        XCTAssertEqual(ProviderCardView(provider: cards[0], columnWidths: widths).statusBadgeText, "WARN")
     }
 
     func testResetCreditHoverListsEachActiveCreditWithExpiry() throws {

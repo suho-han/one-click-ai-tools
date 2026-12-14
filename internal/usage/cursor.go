@@ -38,6 +38,7 @@ func FetchCursorUsage(ctx context.Context) UsageResult {
 		}
 		local := FetchCursorLocalUsage()
 		local.Status = "warn"
+		local.AuthRequired = result.AuthRequired
 		local.Message = cursorReasonMessage("local_auth_api_failed", fmt.Sprintf("%s; API call failed: %v", local.Message, err))
 		local.Source = "local-auth"
 		return withPlanDetection(ctx, local, detectCursorPlan)
@@ -187,7 +188,7 @@ func fetchCursorAPIUsage(ctx context.Context, token string) (UsageResult, error)
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return UsageResult{}, fmt.Errorf("HTTP %d", resp.StatusCode)
+		return UsageResult{AuthRequired: resp.StatusCode == http.StatusUnauthorized}, fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
 
 	body, err := readAllCapped(resp.Body)

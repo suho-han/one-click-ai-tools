@@ -165,6 +165,10 @@ func FetchCopilotUsage(ctx context.Context) UsageResult {
 		}
 	}
 
+	// The quota endpoint can reject a valid billing token. Offer gh login
+	// only if the fallback also rejects a credential managed by gh itself.
+	ghLogin := result.Source == "gh-cli" && os.Getenv("GH_TOKEN") == "" &&
+		(os.Getenv("GH_HOST") == "" || os.Getenv("GH_HOST") == "github.com")
 	if quotaResult, ok := fetchCopilotQuotaUsage(ctx, result, token); ok {
 		return quotaResult
 	}
@@ -198,6 +202,7 @@ func FetchCopilotUsage(ctx context.Context) UsageResult {
 					user = userData.Login
 				}
 			} else {
+				result.AuthRequired = ghLogin && respUser.StatusCode == http.StatusUnauthorized
 				result.Message = netclient.FormatError(respUser, nil)
 				return result
 			}
@@ -230,6 +235,7 @@ func FetchCopilotUsage(ctx context.Context) UsageResult {
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
+		result.AuthRequired = ghLogin && resp.StatusCode == http.StatusUnauthorized
 		result.Message = netclient.FormatError(resp, nil)
 		return result
 	}
