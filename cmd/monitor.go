@@ -3,24 +3,22 @@ package cmd
 import (
 	"fmt"
 	"os"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/spf13/cobra"
+	"github.com/suho-han/one-click-ai-tools/internal/ui"
 	"github.com/suho-han/one-click-ai-tools/internal/usage"
+	"golang.org/x/term"
 )
 
 // monitorIsTTY reports whether stdout is an interactive terminal; swap in
 // tests. Non-TTY runs (pipes, cron, `--once | tee`) get plain output.
 var monitorIsTTY = func() bool {
-	fi, err := os.Stdout.Stat()
-	if err != nil {
-		return false
-	}
-	return fi.Mode()&os.ModeCharDevice != 0
+	return term.IsTerminal(int(os.Stdout.Fd()))
 }
 
 var monitorCmd = &cobra.Command{
@@ -49,14 +47,16 @@ one-shot text: no screen clearing and no control hints.`,
 			interval = 30 * time.Second
 		}
 		interactive := monitorIsTTY()
+		live := interactive && !once
 
-		runOnce := func() {
+		if statePath == "" {
+			statePath = usage.DefaultSnapshotPath()
+		}
+		runOnce := func() error {
 			results, err := usageFetcher(cmd.Context())
 			now := time.Now()
 			if err != nil {
-				// Transient fetch failure: report and keep the loop alive.
-				fmt.Fprintf(cmd.ErrOrStderr(), "[%s] error: %v\n", now.Format("2006-01-02 15:04:05"), err)
-				return
+				return fmt.Errorf("fetch usage: %w", err)
 			}
 			visible := results
 			if strings.TrimSpace(sortBy) != "" {
@@ -65,22 +65,37 @@ one-shot text: no screen clearing and no control hints.`,
 			if top > 0 && top < len(visible) {
 				visible = visible[:top]
 			}
-			printMonitorScreen(visible, now, compact, interactive)
+			printMonitorScreen(visible, now, compact, interactive, live)
 			if !usage.HistoryDisabledByEnv() {
 				if err := usage.AppendHistory("", results, now); err != nil {
 					fmt.Fprintf(cmd.ErrOrStderr(), "history write error: %v\n", err)
 				}
 			}
 			if err := usage.SaveSnapshot(statePath, results, now); err != nil {
-				fmt.Fprintf(cmd.ErrOrStderr(), "snapshot write error: %v\n", err)
+				return fmt.Errorf("snapshot write error: %w", err)
 			}
-		}
-
-		runOnce()
-		if once || !interactive {
+			path := "snapshot: " + ui.SingleLine(statePath)
+			if interactive {
+				path = ansi.Hardwrap(path, ui.TerminalWidth(os.Stdout), true)
+			}
+			fmt.Println(path)
+			if live {
+				fmt.Println("Ctrl+C to stop")
+			}
 			return nil
 		}
 
+		if !live {
+			return runOnce()
+		}
+
+		// A failed refresh should not terminate a live monitor.
+		refresh := func() {
+			if err := runOnce(); err != nil {
+				fmt.Fprintf(cmd.ErrOrStderr(), "[%s] %v\n", time.Now().Format("2006-01-02 15:04:05"), err)
+			}
+		}
+		refresh()
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for {
@@ -88,117 +103,73 @@ one-shot text: no screen clearing and no control hints.`,
 			case <-cmd.Context().Done():
 				return cmd.Context().Err()
 			case <-ticker.C:
-				runOnce()
+				refresh()
 			}
 		}
 	},
 }
 
-func printMonitorScreen(results []usage.UsageResult, now time.Time, compact bool, interactive bool) {
-	width := monitorTerminalWidth()
-	if width <= 100 {
-		compact = true
-	}
-	msgWidth := monitorMessageWidth(width)
-
-	// All surfaces show remaining usage; the "remaining" column header names
-	// the inverted numbers below (unlike the `oct usage` table, which also
-	// appends a "% left" suffix).
-	usedColumnLabel := "remaining"
-
-	if interactive {
-		fmt.Print("\033[H\033[2J") // clear screen
+func printMonitorScreen(results []usage.UsageResult, now time.Time, compact, interactive, live bool) {
+	width := ui.TerminalWidth(os.Stdout)
+	compact = compact || width <= 100
+	narrow := width < 61
+	if live {
+		fmt.Print("\033[H\033[2J")
 	}
 	fmt.Printf("oct monitor  |  %s\n", now.Format("2006-01-02 15:04:05"))
 	fmt.Println(strings.Repeat("-", width))
-	if compact {
-		fmt.Printf("%-14s %-8s %-8s %-8s %-8s %-10s\n", "provider", "5h", "7d", "1m", "sev", "status")
-	} else {
-		fmt.Printf("%-14s %-8s %-8s %-8s %-8s %-10s %-10s %-8s %s\n", "provider", "5h", "7d", "1m", "sev", usedColumnLabel, "limit", "status", "message")
+	switch {
+	case narrow:
+		fmt.Printf("%-14s %-8s %s\n", "provider", "sev", "status")
+	case compact:
+		fmt.Printf("%-14s %-8s %-8s %-8s %-8s %s\n", "provider", "5h", "7d", "1m", "sev", "status")
+	default:
+		fmt.Printf("%-14s %-8s %-8s %-8s %-8s %-10s %-10s %-8s %s\n", "provider", "5h", "7d", "1m", "sev", "remaining", "limit", "status", "message")
 	}
 
 	for _, r := range results {
-		five := bucketVal(r, "5h")
-		seven := bucketVal(r, "7d")
-		month := bucketVal(r, "1m")
-		sev := colorizeSeverityLabel(usageSeverity(r))
+		provider := ui.Cell(monitorProviderDisplayLabel(r.Provider), 14)
+		sev := usageSeverity(r)
+		status := ui.Cell(r.Status, 8)
+		if interactive {
+			provider = colorizeMonitorProvider(provider)
+			sev = colorizeSeverityLabel(sev)
+			status = colorizeMonitorStatus(status)
+		}
+		five := ui.Cell(bucketVal(r, "5h"), 8)
+		seven := ui.Cell(bucketVal(r, "7d"), 8)
+		month := ui.Cell(bucketVal(r, "1m"), 8)
+		if narrow {
+			fmt.Printf("%s %s %s\n", padANSI(provider, 14), padANSI(sev, 8), status)
+			fmt.Printf("  5h %s  7d %s  1m %s\n", padANSI(five, 8), padANSI(seven, 8), month)
+			continue
+		}
+		fmt.Printf("%s %s %s %s %s ", padANSI(provider, 14), padANSI(five, 8),
+			padANSI(seven, 8), padANSI(month, 8), padANSI(sev, 8))
+		if compact {
+			fmt.Println(status)
+			continue
+		}
 		u := r.Used
 		if rem, ok := usageRemaining(r.Used, r.Unit); ok {
 			u = rem
 		}
-		msg := truncateMonitorText(r.Message, msgWidth)
-		statusLabel := colorizeMonitorStatus(r.Status)
-		providerLabel := colorizeMonitorProvider(monitorProviderDisplayLabel(r.Provider))
-		if compact {
-			fmt.Printf("%s %s %s %s %s %s\n",
-				padANSI(providerLabel, 14),
-				padANSI(five, 8),
-				padANSI(seven, 8),
-				padANSI(month, 8),
-				padANSI(sev, 8),
-				padANSI(statusLabel, 10),
-			)
-		} else {
-			fmt.Printf("%s %s %s %s %s %s %s %s %s\n",
-				padANSI(providerLabel, 14),
-				padANSI(five, 8),
-				padANSI(seven, 8),
-				padANSI(month, 8),
-				padANSI(sev, 8),
-				padANSI(u, 10),
-				padANSI(r.Limit, 10),
-				padANSI(statusLabel, 8),
-				msg,
-			)
-		}
+		fmt.Printf("%s %s %s %s\n", padANSI(ui.Cell(u, 10), 10), padANSI(ui.Cell(r.Limit, 10), 10),
+			padANSI(status, 8), ui.Cell(r.Message, monitorMessageWidth(width)))
 	}
-
 	fmt.Println()
-	fmt.Printf("snapshot: %s\n", usage.DefaultSnapshotPath())
-	if interactive {
-		fmt.Println("Ctrl+C to stop")
-	}
-}
-
-var ansiEscapePattern = regexp.MustCompile(`\x1b\[[0-9;]*m`)
-
-func monitorTerminalWidth() int {
-	if raw := strings.TrimSpace(os.Getenv("COLUMNS")); raw != "" {
-		if n, err := strconv.Atoi(raw); err == nil && n >= 40 {
-			return n
-		}
-	}
-	return 100
 }
 
 func monitorMessageWidth(width int) int {
-	switch {
-	case width <= 100:
+	// Eight columns and separators occupy 82 cells before the message.
+	if width <= 100 {
 		return 0
-	case width <= 120:
-		return 20
-	default:
-		return 32
 	}
-}
-
-// truncateMonitorText shares the menubar implementation: both truncate the
-// same kind of CLI-derived text and must stay rune-safe.
-func truncateMonitorText(s string, max int) string {
-	return truncateMenubarText(s, max)
+	return width - 82
 }
 
 func padANSI(s string, width int) string {
-	visible := visibleLenANSI(s)
-	if visible >= width {
-		return s
-	}
-	return s + strings.Repeat(" ", width-visible)
-}
-
-func visibleLenANSI(s string) int {
-	plain := ansiEscapePattern.ReplaceAllString(s, "")
-	return len([]rune(plain))
+	return s + strings.Repeat(" ", max(0, width-ansi.StringWidth(s)))
 }
 
 func colorizeMonitorProvider(provider string) string {
@@ -328,6 +299,9 @@ func sortMonitorResults(results []usage.UsageResult, sortBy string, desc bool) [
 		return -1
 	}
 	sort.SliceStable(out, func(i, j int) bool {
+		if desc {
+			i, j = j, i
+		}
 		a, b := out[i], out[j]
 		var less bool
 		switch k {
@@ -341,9 +315,6 @@ func sortMonitorResults(results []usage.UsageResult, sortBy string, desc bool) [
 			}
 		default:
 			less = strings.ToLower(a.Provider) < strings.ToLower(b.Provider)
-		}
-		if desc {
-			return !less
 		}
 		return less
 	})
