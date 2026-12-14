@@ -19,7 +19,7 @@ func init() {
 			if !term.IsTerminal(int(os.Stdin.Fd())) {
 				return fmt.Errorf("Antigravity reconnection requires an interactive terminal")
 			}
-			fmt.Fprintln(cmd.OutOrStdout(), "Opening Antigravity sign-in. Follow the login screen, then enter /exit to allow the next usage refresh.")
+			fmt.Fprintln(cmd.OutOrStdout(), "Opening agy without signing out. Sign in if prompted, then enter /exit to recheck usage on the next refresh.")
 			return usage.ReconnectAntigravity(cmd.Context())
 		},
 	})

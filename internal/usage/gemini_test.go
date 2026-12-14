@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -633,5 +634,44 @@ func TestFetchAntigravityUsageSignedOutAgyUsageBacksOff(t *testing.T) {
 	_ = FetchAntigravityUsage(t.Context())
 	if calls() != 1 {
 		t.Fatalf("expected agy to run once and then back off, got %d runs", calls())
+	}
+}
+
+func TestReconnectAntigravityLeavesSharedSessionAlone(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a POSIX shell stub")
+	}
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	t.Setenv("AGY_TRACE", filepath.Join(dir, "calls"))
+	const stub = `#!/bin/sh
+printf 'agy:%s\n' "$*" >> "$AGY_TRACE"
+exit "$AGY_RESULT"
+`
+	if err := os.WriteFile(filepath.Join(dir, "agy"), []byte(stub), 0700); err != nil {
+		t.Fatal(err)
+	}
+	cache := withRedirectedAntigravityCache(t)
+	markAntigravityAuthFailure(time.Now(), "authentication failed")
+	before, err := os.ReadFile(cache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("AGY_RESULT", "1")
+	if err := ReconnectAntigravity(t.Context()); err == nil {
+		t.Fatal("failed session reported success")
+	}
+	if got, err := os.ReadFile(cache); err != nil || string(got) != string(before) {
+		t.Fatal("failed session changed auth backoff")
+	}
+	t.Setenv("AGY_RESULT", "0")
+	if err := ReconnectAntigravity(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(cache); !os.IsNotExist(err) {
+		t.Fatalf("expected fresh poll after clean exit: %v", err)
+	}
+	if got, err := os.ReadFile(os.Getenv("AGY_TRACE")); err != nil || string(got) != "agy:\nagy:\n" {
+		t.Fatalf("expected two bare agy calls, got %q (%v)", got, err)
 	}
 }
