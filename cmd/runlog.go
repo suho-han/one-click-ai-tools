@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/suho-han/one-click-ai-tools/internal/feedback"
 	"github.com/suho-han/one-click-ai-tools/internal/runlog"
 )
 
@@ -28,7 +29,11 @@ func recordRun(executed *cobra.Command, started time.Time, exitCode int, err err
 	if executed != nil {
 		command = executed.CommandPath()
 	}
-	_ = runlog.Append(home, runlog.NewEntry(rootCmd.Version, command, started, exitCode, err))
+	entry := runlog.NewEntry(rootCmd.Version, command, started, exitCode, err)
+	if entry.Error != "" {
+		entry.Error = feedback.NewRedactor(home).Redact(entry.Error)
+	}
+	_ = runlog.Append(home, entry)
 }
 
 func runLogWorthy(executed *cobra.Command, err error) bool {

@@ -2,6 +2,14 @@
 
 This page covers core commands and operational configuration for `one-click-ai-tools`.
 
+## Feedback logs
+
+`oct feedback --to file` saves a local ZIP for inspection. Collection is limited to
+`oct-run.log`, `oct-run.log.1`, `agent-update.log`, `session-refresh.log` and `menubar.log`
+in `~/.oct/logs`. A line cut by the size limit is dropped. Common sensitive patterns
+are masked in recorded errors and again when collecting logs. Review the archive
+before sharing it. The message itself is included as written. Use `--no-logs` to omit logs.
+
 ## Provider API credentials
 
 | Command | Behavior |

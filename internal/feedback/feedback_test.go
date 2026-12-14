@@ -67,6 +67,8 @@ func TestCollectTailsRedactsAndOrdersLogs(t *testing.T) {
 	writeLog(t, dir, "agent-update.log", big, now.Add(-time.Hour))
 	writeLog(t, dir, "oct-run.log", `{"error":"token=s3cr3t"}`+"\n", now)
 	writeLog(t, dir, "notes.bin", "ignored", now)
+	writeLog(t, dir, "personal.txt", "unrelated text", now)
+	writeLog(t, dir, "other.log", "unrelated log", now)
 	if err := os.Mkdir(filepath.Join(dir, "sub.log"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +100,7 @@ func TestCollectWithoutLogDirOrWithSkip(t *testing.T) {
 	}
 	dir := filepath.Join(home, ".oct", "logs")
 	_ = os.MkdirAll(dir, 0o755)
-	writeLog(t, dir, "a.log", "x\n", time.Now())
+	writeLog(t, dir, "menubar.log", "x\n", time.Now())
 	b, err = Collect(CollectOptions{Home: home, SkipLogs: true})
 	if err != nil || len(b.Logs) != 0 {
 		t.Fatalf("skip: %+v %v", b, err)
@@ -260,5 +262,22 @@ func TestIssueTitleAndBody(t *testing.T) {
 	parsed, err := url.Parse(u)
 	if err != nil || parsed.Host != "github.com" || len(parsed.Query().Get("body")) > issueURLBodyLimit {
 		t.Fatalf("url %v %v", parsed, err)
+	}
+}
+
+func TestReadTailDiscardsIncompleteFirstLine(t *testing.T) {
+	dir := t.TempDir()
+	for _, tc := range []struct{ data, want string }{
+		{"prefix\n12345678", "12345678"},
+		{"token=1234567890", ""},
+		{"token=1234567890\n", ""},
+		{"token=1234567890\nnext\n", "next\n"},
+		{"short", "short"},
+	} {
+		writeLog(t, dir, "oct-run.log", tc.data, time.Now())
+		got, truncated, err := readTail(filepath.Join(dir, "oct-run.log"), 8)
+		if err != nil || got != tc.want || truncated != (len(tc.data) > 8) {
+			t.Fatalf("tail = %q truncated=%t err=%v, want %q", got, truncated, err, tc.want)
+		}
 	}
 }

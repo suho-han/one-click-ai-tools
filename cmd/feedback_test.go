@@ -284,3 +284,20 @@ func TestRunLogWorthySkipsPolledSuccesses(t *testing.T) {
 		t.Fatal("nil command logged")
 	}
 }
+
+func TestRecordRunRedactsErrorBeforeWriting(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	old := runLogEnabled
+	t.Cleanup(func() { runLogEnabled = old })
+	runLogEnabled = true
+	recordRun(nil, time.Now(), 1, errors.New("failed in "+home+" for qa@example.org token=SENTINEL"))
+	data, err := os.ReadFile(filepath.Join(home, ".oct", "logs", "oct-run.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(data, []byte("failed in ~")) || bytes.Contains(data, []byte("SENTINEL")) || bytes.Contains(data, []byte("qa@example.org")) {
+		t.Fatal("expected sanitized failure details in local log")
+	}
+}

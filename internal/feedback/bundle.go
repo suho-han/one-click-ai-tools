@@ -141,8 +141,12 @@ func Collect(opts CollectOptions) (*Bundle, error) {
 }
 
 func isLogName(name string) bool {
-	lower := strings.ToLower(name)
-	return strings.HasSuffix(lower, ".log") || strings.HasSuffix(lower, ".log.1") || strings.HasSuffix(lower, ".txt")
+	// Only files produced by oct may be included in a public report.
+	switch name {
+	case "oct-run.log", "oct-run.log.1", "agent-update.log", "session-refresh.log", "menubar.log":
+		return true
+	}
+	return false
 }
 
 // readTail returns at most limit bytes from the end of path, starting at a
@@ -160,6 +164,9 @@ func readTail(path string, limit int) (string, bool, error) {
 	size := info.Size()
 	truncated := size > int64(limit)
 	if truncated {
+		// Read one extra byte so a line starting exactly at the limit
+		// survives, but a fragment missing its sensitive field name cannot.
+		limit++
 		if _, err := f.Seek(size-int64(limit), io.SeekStart); err != nil {
 			return "", false, err
 		}
@@ -169,9 +176,7 @@ func readTail(path string, limit int) (string, bool, error) {
 		return "", false, err
 	}
 	if truncated {
-		if i := bytes.IndexByte(data, '\n'); i >= 0 && i+1 < len(data) {
-			data = data[i+1:]
-		}
+		_, data, _ = bytes.Cut(data, []byte{'\n'})
 	}
 	return strings.ToValidUTF8(string(data), "�"), truncated, nil
 }
