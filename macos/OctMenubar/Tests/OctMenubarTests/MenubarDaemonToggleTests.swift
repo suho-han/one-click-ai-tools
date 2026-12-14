@@ -6,14 +6,11 @@ import XCTest
 /// update and the failure revert.
 @MainActor
 final class MenubarDaemonToggleTests: XCTestCase {
-    private var directory: URL!
-    private var store: ConfigurationStore!
-
-    override func setUpWithError() throws {
+    private func makeFixture() throws -> (ConfigurationStore, URL) {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("menubar-daemon-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        self.directory = directory
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
 
         let oct = directory.appendingPathComponent("oct")
         let stateFile = directory.appendingPathComponent("daemon-on")
@@ -40,14 +37,12 @@ final class MenubarDaemonToggleTests: XCTestCase {
         try script.write(to: oct, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: oct.path)
 
-        store = ConfigurationStore(service: OctCLIService(executableURL: oct, processTimeout: 10))
-    }
-
-    override func tearDownWithError() throws {
-        try? FileManager.default.removeItem(at: directory)
+        let store = ConfigurationStore(service: OctCLIService(executableURL: oct, processTimeout: 10))
+        return (store, directory)
     }
 
     func testLoadParsesDaemonJSON() async throws {
+        let (store, _) = try makeFixture()
         await store.loadMenubarDaemonState()
         let state = try XCTUnwrap(store.menubarDaemonState)
         XCTAssertFalse(state.enabled)
@@ -56,6 +51,7 @@ final class MenubarDaemonToggleTests: XCTestCase {
     }
 
     func testToggleEnablesAndDisablesThroughTheCLI() async throws {
+        let (store, _) = try makeFixture()
         await store.loadMenubarDaemonState()
 
         await store.setMenubarDaemonEnabled(true)
@@ -70,6 +66,7 @@ final class MenubarDaemonToggleTests: XCTestCase {
     }
 
     func testFailedEnableRevertsAndReportsFeedback() async throws {
+        let (store, directory) = try makeFixture()
         try "fail".write(to: directory.appendingPathComponent("fail-first"), atomically: true, encoding: .utf8)
         await store.loadMenubarDaemonState()
         let before = store.menubarDaemonState
