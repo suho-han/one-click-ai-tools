@@ -85,9 +85,14 @@ func captureCommandStdout(t *testing.T, fn func()) string {
 		t.Fatalf("pipe failed: %v", err)
 	}
 	os.Stdout = w
+	// Earlier runCLI tests may have left an explicit output buffer on the root
+	// command; clear it so commands writing through cmd.OutOrStdout() land on
+	// the captured stdout too.
+	rootCmd.SetOut(w)
 
 	fn()
 
+	rootCmd.SetOut(nil)
 	_ = w.Close()
 	os.Stdout = old
 

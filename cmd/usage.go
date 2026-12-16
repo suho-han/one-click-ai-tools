@@ -230,7 +230,7 @@ Legacy aliases 'gemini' and 'gemini-cli' still map to 'agy' for compatibility.`,
 			}
 			if outputMode == "json" {
 				markReconnectAvailability(results)
-				if err := usage.PrintJSONWithTrends(results, trends); err != nil {
+				if err := usage.PrintJSONWithTrendsTo(cmd.OutOrStdout(), results, trends); err != nil {
 					return fmt.Errorf("print usage json: %w", err)
 				}
 				return nil
@@ -304,21 +304,22 @@ func recordAndLoadTrends(cmd *cobra.Command, results []usage.UsageResult, noHist
 // surfaces show remaining usage; --compact stays pinned to "remaining" per
 // its contract.
 func printUsageOutputMode(cmd *cobra.Command, outputMode string, results []usage.UsageResult) error {
+	out := cmd.OutOrStdout()
 	switch outputMode {
 	case "compact":
-		usage.RenderCompactRemaining(os.Stdout, results)
+		usage.RenderCompactRemaining(out, results)
 		return nil
 	case "json":
-		if err := usage.PrintJSON(results); err != nil {
+		if err := usage.PrintJSONWithTrendsTo(out, results, nil); err != nil {
 			return fmt.Errorf("print usage json: %w", err)
 		}
 		return nil
 	case "waybar":
-		return usage.RenderWaybarJSON(os.Stdout, results)
+		return usage.RenderWaybarJSON(out, results)
 	case "polybar":
-		return usage.RenderPolybarLine(os.Stdout, results)
+		return usage.RenderPolybarLine(out, results)
 	case "swiftbar":
-		return usage.RenderSwiftBar(os.Stdout, results)
+		return usage.RenderSwiftBar(out, results)
 	default:
 		return fmt.Errorf("unsupported usage output mode %q", outputMode)
 	}
