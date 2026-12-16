@@ -66,6 +66,20 @@ struct PopoverView: View {
         ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 16) {
                 HeaderView(snapshot: viewModel.snapshot, releaseMonitor: releaseMonitor)
+                if let refreshError = viewModel.refreshError {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                        Text("Refresh failed: \(refreshError)")
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .padding(8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel("Refresh failed: \(refreshError)")
+                }
                 Divider()
                 providerSection
                 Divider()
