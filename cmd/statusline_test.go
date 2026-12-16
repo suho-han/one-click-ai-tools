@@ -187,7 +187,7 @@ func TestStatuslineZshTarget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"oct completion zsh", "usage --format compact --from-snapshot", "OCT_PROMPT", "add-zsh-hook precmd", "/usr/local/bin/oct"} {
+	for _, want := range []string{"oct completion zsh", "usage --format compact --from-snapshot", "OCT_PROMPT", "add-zsh-hook precmd", "/usr/local/bin/oct", "prompt-segment", "prompt.lock", "&!"} {
 		if !strings.Contains(snip, want) {
 			t.Fatalf("snippet missing %q", want)
 		}
