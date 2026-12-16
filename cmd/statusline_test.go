@@ -215,7 +215,7 @@ func TestStatuslineWaybarEscapesControlCharacters(t *testing.T) {
 		t.Fatalf("exec = %q, want %q", cfg["custom/oct"].Exec, want)
 	}
 	if strings.Contains(snip, "\nnewline") || !strings.Contains(snip, `\n`) {
-		t.Fatalf("control character not escaped: %s", snip)
+		t.Fatalf("control character not JSON-escaped: %s", snip)
 	}
 }
 
