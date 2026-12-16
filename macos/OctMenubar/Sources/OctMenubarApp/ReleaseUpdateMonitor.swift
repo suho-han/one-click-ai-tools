@@ -23,6 +23,12 @@ final class ReleaseUpdateMonitor: ObservableObject {
     let installer: ReleaseUpdateInstaller
     @Published private(set) var automaticallyChecksForUpdates: Bool
     @Published private(set) var automaticallyInstallUpdates: Bool
+    /// True while a manual or timed release check is in flight.
+    @Published private(set) var isChecking = false
+    /// Completion time of the latest check attempt, nil until one finishes.
+    @Published private(set) var lastCheckedAt: Date?
+    /// Latest check failure, cleared when the next check starts or succeeds.
+    @Published private(set) var lastCheckError: String?
 
     private var timer: Timer?
     private var hasStarted = false
@@ -48,6 +54,9 @@ final class ReleaseUpdateMonitor: ObservableObject {
         self.automaticallyInstallUpdates =
             defaults.object(forKey: MenubarPreferences.automaticallyInstallUpdatesKey) as? Bool ?? true
     }
+
+    /// Local builds report "dev" and skip release comparisons.
+    var canCheckForUpdates: Bool { checksReleaseBuild }
 
     func start() {
         guard !hasStarted else { return }
@@ -103,18 +112,28 @@ final class ReleaseUpdateMonitor: ObservableObject {
         }
     }
 
-    func checkNow() async {
-        guard checksReleaseBuild, automaticallyChecksForUpdates else { return }
+    /// Manual checks run even while automatic checking is off and never
+    /// trigger the automatic-install path.
+    func checkNow(manual: Bool = false) async {
+        guard checksReleaseBuild, !isChecking else { return }
+        guard manual || automaticallyChecksForUpdates else { return }
         let generation = checkGeneration
+        isChecking = true
+        lastCheckError = nil
+        defer { isChecking = false }
         do {
             let update = try await service.checkSelfUpdate()
-            guard automaticallyChecksForUpdates, generation == checkGeneration else { return }
+            guard manual || (automaticallyChecksForUpdates && generation == checkGeneration) else { return }
             availableUpdate = update
-            if let update = availableUpdate {
+            lastCheckedAt = Date()
+            if !manual, let update {
                 maybeAutoInstall(update)
             }
         } catch {
+            guard manual || (automaticallyChecksForUpdates && generation == checkGeneration) else { return }
+            lastCheckedAt = Date()
             // Lookup and subprocess failures leave the previous result visible.
+            lastCheckError = error.localizedDescription
             Self.logger.notice("Release check failed: \(error.localizedDescription, privacy: .public)")
         }
     }
