@@ -11,13 +11,13 @@ extension ReleaseUpdateMonitor {
     static let logger = Logger(subsystem: "app.oct.menubar", category: "release-update")
 }
 
-/// Checks for updates through the CLI every five minutes. Failures keep the
+/// Checks for updates through the CLI every hour. Failures keep the
 /// last known state rather than hiding a previously available update.
 @MainActor
 final class ReleaseUpdateMonitor: ObservableObject {
     static let shared = ReleaseUpdateMonitor()
     static let repo = "suho-han/one-click-ai-tools"
-    static let pollInterval: TimeInterval = 5 * 60
+    static let pollInterval: TimeInterval = 60 * 60
 
     @Published private(set) var availableUpdate: ReleaseUpdate?
     let installer: ReleaseUpdateInstaller

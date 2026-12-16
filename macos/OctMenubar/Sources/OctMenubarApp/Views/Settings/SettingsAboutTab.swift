@@ -32,7 +32,7 @@ struct SettingsAboutTab: View {
                 get: { releaseMonitor.automaticallyInstallUpdates },
                 set: { releaseMonitor.setAutomaticallyInstallUpdates($0) }
             ))
-            Text("Checks GitHub Releases every five minutes. With automatic install, a newer release runs oct update on its own; otherwise the update prompt asks before anything runs.")
+            Text("Checks GitHub Releases every hour. With automatic install, a newer release runs oct update on its own; otherwise the update prompt asks before anything runs.")
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
         }
