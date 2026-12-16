@@ -1,5 +1,6 @@
 // Package analyticsserver stores non-identifying command events and explicitly
-// submitted feedback text, never HTTP metadata or client addresses.
+// submitted feedback text, never HTTP metadata. Client addresses are used only
+// in memory for per-client rate limiting and are never stored.
 package analyticsserver
 
 import (
@@ -10,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"regexp"
@@ -217,7 +219,7 @@ func (s *Service) IngestHandler() http.Handler {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		if !s.rate.allow() {
+		if !s.rate.allow(requestClientIP(r)) {
 			http.Error(w, "rate limit exceeded", http.StatusTooManyRequests)
 			return
 		}
@@ -414,30 +416,74 @@ func jsonValue(d *json.Decoder) error {
 	return err
 }
 
-// One process-wide fixed-window bound for all clients, independent of IP.
+// requestClientIP identifies the client for in-memory rate limiting only.
+// The public listener is loopback-only behind a reverse proxy, so proxy
+// headers are trusted only for loopback peers; direct non-loopback callers
+// are keyed by their socket address and cannot spoof the header.
+func requestClientIP(r *http.Request) string {
+	remote := strings.TrimSpace(r.RemoteAddr)
+	host, _, err := net.SplitHostPort(remote)
+	if err == nil {
+		remote = host
+	}
+	if ip := net.ParseIP(remote); ip != nil && ip.IsLoopback() {
+		if cf := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cf != "" {
+			return cf
+		}
+		if forwarded := r.Header.Get("X-Forwarded-For"); forwarded != "" {
+			if first := strings.TrimSpace(strings.Split(forwarded, ",")[0]); first != "" {
+				return first
+			}
+		}
+	}
+	if remote == "" {
+		return "unknown"
+	}
+	return remote
+}
+
+// Per-client fixed-window bound. Each client gets its own quota so one
+// unauthenticated caller cannot exhaust the bucket for everyone else.
 type rateLimiter struct {
-	mu    sync.Mutex
-	until time.Time
-	count int
+	mu        sync.Mutex
+	windows   map[string]*rateWindow
+	lastSweep time.Time
 	// limit is the per-minute quota; zero means 120.
 	limit int
 }
 
-func (l *rateLimiter) allow() bool {
+type rateWindow struct {
+	until time.Time
+	count int
+}
+
+func (l *rateLimiter) allow(key string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := time.Now()
-	if !now.Before(l.until) {
-		l.until = now.Add(time.Minute)
-		l.count = 0
+	if l.windows == nil {
+		l.windows = make(map[string]*rateWindow)
+	}
+	if now.Sub(l.lastSweep) >= time.Minute {
+		for k, window := range l.windows {
+			if !now.Before(window.until) {
+				delete(l.windows, k)
+			}
+		}
+		l.lastSweep = now
+	}
+	window := l.windows[key]
+	if window == nil || !now.Before(window.until) {
+		window = &rateWindow{until: now.Add(time.Minute)}
+		l.windows[key] = window
 	}
 	limit := l.limit
 	if limit <= 0 {
 		limit = 120
 	}
-	if l.count >= limit {
+	if window.count >= limit {
 		return false
 	}
-	l.count++
+	window.count++
 	return true
 }
