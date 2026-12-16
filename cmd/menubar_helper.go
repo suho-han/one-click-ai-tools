@@ -281,17 +281,34 @@ func isMenubarStopTarget(pid int, currentPID int, command string) bool {
 		return false
 	}
 
-	executableName := filepath.Base(fields[0])
-	if executableName == stableHelperName || executableName == betaHelperName {
+	if isMenubarHelperExecutablePath(fields[0]) {
 		return true
 	}
-	if strings.Contains(fields[0], "/"+stableHelperName) || strings.Contains(fields[0], "/"+betaHelperName) {
-		return true
-	}
-	if executableName == "swift" && len(fields) >= 2 && fields[1] == "run" && fields[len(fields)-1] == stableHelperName {
+	if filepath.Base(fields[0]) == "swift" && len(fields) >= 2 && fields[1] == "run" && fields[len(fields)-1] == stableHelperName {
 		return true
 	}
 	return isOctMenubarInstanceCommand(fields)
+}
+
+// isMenubarHelperExecutablePath recognizes an installed helper bundle or a
+// bare helper beside a bin directory/Swift build, not any unrelated process
+// that merely happens to share the helper's basename.
+func isMenubarHelperExecutablePath(path string) bool {
+	base := filepath.Base(path)
+	if base != stableHelperName && base != betaHelperName {
+		return false
+	}
+	macOSDir := filepath.Dir(path)
+	contentsDir := filepath.Dir(macOSDir)
+	bundleDir := filepath.Dir(contentsDir)
+	if filepath.Base(macOSDir) == "MacOS" && filepath.Base(contentsDir) == "Contents" &&
+		filepath.Base(bundleDir) == base+".app" {
+		return true
+	}
+	if filepath.Base(filepath.Dir(path)) == "bin" {
+		return true
+	}
+	return strings.Contains(filepath.ToSlash(path), "/.build/")
 }
 
 // isOctMenubarInstanceCommand reports whether a command line is a running
@@ -316,16 +333,16 @@ func isOctMenubarInstanceCommand(fields []string) bool {
 	return true
 }
 
-// isOctExecutablePath matches the installed oct binaries, a repo-local
-// build, and the temporary binary `go run main.go` executes.
+// isOctExecutablePath matches the installed oct names, a repo-local build,
+// and the temporary binary `go run main.go` executes.
 func isOctExecutablePath(path string) bool {
 	switch filepath.Base(path) {
 	case "oct", betaExecutableName, "one-click-tools":
 		return true
 	case "main":
-		return strings.Contains(path, "/go-build")
+		return strings.Contains(filepath.ToSlash(path), "/go-build")
 	}
-	return strings.Contains(path, "one-click-tools")
+	return false
 }
 
 // Menubar instances run in one of two tracks: beta installs (the oct-beta
