@@ -31,8 +31,23 @@ func FetchCopilotLocalUsage(ctx context.Context) UsageResult {
 	home, _ := os.UserHomeDir()
 	sessionDir := filepath.Join(home, ".copilot", "session-state")
 
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	canceled := func(err error) UsageResult {
+		result.Status = "error"
+		result.Used = "n/a"
+		result.Message = "Copilot local session scan stopped: " + err.Error()
+		return result
+	}
+
 	var logFiles []string
-	filepath.Walk(sessionDir, func(path string, info os.FileInfo, err error) error {
+	// Per-entry walk errors were already best-effort; cancellation is surfaced
+	// so a huge history cannot keep scanning after the fetch deadline.
+	_ = filepath.Walk(sessionDir, func(path string, info os.FileInfo, err error) error {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
 		if err != nil {
 			return nil
 		}
@@ -41,6 +56,9 @@ func FetchCopilotLocalUsage(ctx context.Context) UsageResult {
 		}
 		return nil
 	})
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return canceled(ctxErr)
+	}
 
 	if len(logFiles) == 0 {
 		result.Message = "No local session logs found in ~/.copilot"
@@ -51,6 +69,9 @@ func FetchCopilotLocalUsage(ctx context.Context) UsageResult {
 	var totalTokens int
 
 	for _, logFile := range logFiles {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return canceled(ctxErr)
+		}
 		file, err := os.Open(logFile)
 		if err != nil {
 			continue
@@ -60,6 +81,10 @@ func FetchCopilotLocalUsage(ctx context.Context) UsageResult {
 		// Session log lines can exceed the default 64KB scanner token.
 		scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
 		for scanner.Scan() {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				file.Close()
+				return canceled(ctxErr)
+			}
 			var line struct {
 				Type string `json:"type"`
 				Data struct {
