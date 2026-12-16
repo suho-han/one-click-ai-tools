@@ -1020,6 +1020,46 @@ final class UsageSnapshotTests: XCTestCase {
         XCTAssertEqual(resolution.url.standardizedFileURL.path, oct.standardizedFileURL.path)
     }
 
+    func testResolveExecutableUsesOctBetaForBetaHelper() throws {
+        let temp = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(UUID().uuidString)
+        let binDir = temp.appendingPathComponent("bin")
+        let macOSDir = binDir.appendingPathComponent("OctMenubarApp-beta.app/Contents/MacOS")
+        let oct = binDir.appendingPathComponent("oct")
+        let octBeta = binDir.appendingPathComponent("oct-beta")
+        try FileManager.default.createDirectory(at: macOSDir, withIntermediateDirectories: true)
+        for executable in [oct, octBeta] {
+            FileManager.default.createFile(atPath: executable.path, contents: Data())
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
+        }
+
+        let resolution = OctCLIService.resolveExecutable(
+            environment: [:],
+            currentDirectoryURL: URL(fileURLWithPath: "/"),
+            processExecutableURL: macOSDir.appendingPathComponent("OctMenubarApp-beta")
+        )
+
+        XCTAssertEqual(resolution.url.standardizedFileURL.path, octBeta.standardizedFileURL.path)
+    }
+
+    func testResolveExecutableBetaHelperDoesNotFallBackToStableOct() throws {
+        let temp = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(UUID().uuidString)
+        let binDir = temp.appendingPathComponent("bin")
+        let macOSDir = binDir.appendingPathComponent("OctMenubarApp-beta.app/Contents/MacOS")
+        let oct = binDir.appendingPathComponent("oct")
+        try FileManager.default.createDirectory(at: macOSDir, withIntermediateDirectories: true)
+        FileManager.default.createFile(atPath: oct.path, contents: Data())
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: oct.path)
+
+        let resolution = OctCLIService.resolveExecutable(
+            environment: [:],
+            currentDirectoryURL: URL(fileURLWithPath: "/"),
+            processExecutableURL: macOSDir.appendingPathComponent("OctMenubarApp-beta")
+        )
+
+        XCTAssertEqual(resolution.url.lastPathComponent, "oct-beta", "beta helper must not resolve stable oct")
+        XCTAssertFalse(resolution.searchedPaths.contains(oct.standardizedFileURL.path))
+    }
+
     func testResolveExecutableWalksAncestorDirectories() throws {
         let temp = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(UUID().uuidString)
         let repoRoot = temp.appendingPathComponent("repo")
