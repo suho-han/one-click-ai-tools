@@ -343,17 +343,54 @@ func saveState(path string, st alertState) error {
 // otherwise block indefinitely on a permission dialog).
 var notifyCommandTimeout = 15 * time.Second
 
+func appleScriptStringLiteral(s string) string {
+	var b strings.Builder
+	b.Grow(len(s) + 2)
+	b.WriteByte('"')
+	for _, r := range s {
+		switch r {
+		case '\\':
+			b.WriteString(`\\`)
+		case '"':
+			b.WriteString(`\"`)
+		case '\n':
+			b.WriteString(`\n`)
+		case '\r':
+			b.WriteString(`\r`)
+		case '\t':
+			b.WriteString(`\t`)
+		default:
+			b.WriteRune(r)
+		}
+	}
+	b.WriteByte('"')
+	return b.String()
+}
+
+func windowsNotificationCmd(ctx context.Context, title, message string) *exec.Cmd {
+	// Pass the payload through the environment: PowerShell never parses it as
+	// code, so quotes, $(), backticks and newlines cannot escape the string.
+	script := "[System.Reflection.Assembly]::LoadWithPartialName('System.Windows.Forms') | Out-Null; [System.Windows.Forms.MessageBox]::Show($env:OCT_NOTIFY_MESSAGE,$env:OCT_NOTIFY_TITLE)"
+	cmd := exec.CommandContext(ctx, "powershell", "-NoProfile", "-Command", script)
+	cmd.Env = append(os.Environ(),
+		"OCT_NOTIFY_TITLE="+title,
+		"OCT_NOTIFY_MESSAGE="+message,
+	)
+	return cmd
+}
+
 func sendOSNotification(title, message string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), notifyCommandTimeout)
 	defer cancel()
 	switch runtime.GOOS {
 	case "darwin":
-		return exec.CommandContext(ctx, "osascript", "-e", fmt.Sprintf("display notification %q with title %q", message, title)).Run()
+		script := fmt.Sprintf("display notification %s with title %s", appleScriptStringLiteral(message), appleScriptStringLiteral(title))
+		return exec.CommandContext(ctx, "osascript", "-e", script).Run()
 	case "linux":
 		return exec.CommandContext(ctx, "notify-send", title, message).Run()
 	case "windows":
-		ps := fmt.Sprintf("[System.Reflection.Assembly]::LoadWithPartialName('System.Windows.Forms') | Out-Null; [System.Windows.Forms.MessageBox]::Show(%q,%q)", message, title)
-		return exec.CommandContext(ctx, "powershell", "-NoProfile", "-Command", ps).Run()
+		cmd := windowsNotificationCmd(ctx, title, message)
+		return cmd.Run()
 	default:
 		return fmt.Errorf("unsupported OS for notification")
 	}

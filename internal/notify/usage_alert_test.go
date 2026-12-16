@@ -1,6 +1,7 @@
 package notify
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,6 +12,48 @@ import (
 
 	"github.com/suho-han/one-click-ai-tools/internal/usage"
 )
+
+func TestWindowsNotificationPassesPayloadViaEnvironment(t *testing.T) {
+	title := `title"; Start-Process calc; "`
+	message := "$(whoami) `calc` \"quoted\"\nnext"
+	cmd := windowsNotificationCmd(context.Background(), title, message)
+	if len(cmd.Args) < 3 {
+		t.Fatalf("args = %q", cmd.Args)
+	}
+	script := cmd.Args[len(cmd.Args)-1]
+	if strings.Contains(script, title) || strings.Contains(script, message) {
+		t.Fatalf("payload interpolated into PowerShell script: %q", script)
+	}
+	env := map[string]string{}
+	for _, entry := range cmd.Env {
+		if key, value, ok := strings.Cut(entry, "="); ok {
+			env[key] = value
+		}
+	}
+	if env["OCT_NOTIFY_TITLE"] != title || env["OCT_NOTIFY_MESSAGE"] != message {
+		t.Fatalf("payload env = %q / %q", env["OCT_NOTIFY_TITLE"], env["OCT_NOTIFY_MESSAGE"])
+	}
+}
+
+func TestAppleScriptStringLiteral(t *testing.T) {
+	tests := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{"plain", "oct usage alert", `"oct usage alert"`},
+		{"quotes and backslash", `[HIGH] codex "5h" \ usage`, `"[HIGH] codex \"5h\" \\ usage"`},
+		{"newlines and tabs", "line1\nline2\r\tend", `"line1\nline2\r\tend"`},
+		{"not shell interpolation", "$(rm -rf /)", `"$(rm -rf /)"`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := appleScriptStringLiteral(tt.in); got != tt.want {
+				t.Fatalf("appleScriptStringLiteral(%q) = %q, want %q", tt.in, got, tt.want)
+			}
+		})
+	}
+}
 
 func TestOverThresholdKeys(t *testing.T) {
 	r := usage.UsageResult{
