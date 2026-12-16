@@ -140,15 +140,13 @@ func TestFlagHeavyCommandsDeclareExamples(t *testing.T) {
 }
 
 // TestConfigUpdatePayloadFlag covers the --json collision fix: --payload is
-// the input flag, legacy --json warns, both together error, "-" reads stdin,
-// and generic failures never retry.
+// the only input flag, legacy --json is rejected, and "-" reads stdin.
 func TestConfigUpdatePayloadFlag(t *testing.T) {
 	setup := func(t *testing.T) string {
 		cfgPath := writeTempConfig(t)
 		viperResetForTest(t)
 		// Flag values are package vars; reset them so subtests stay isolated.
 		configUpdatePayloadFlag = ""
-		configUpdateJSON = ""
 		return cfgPath
 	}
 
@@ -169,27 +167,15 @@ func TestConfigUpdatePayloadFlag(t *testing.T) {
 		}
 	})
 
-	t.Run("legacy json warns on stderr", func(t *testing.T) {
+	t.Run("legacy json rejected", func(t *testing.T) {
 		cfgPath := setup(t)
 		var stdout, stderr bytes.Buffer
 		code := runCLI([]string{"--config", cfgPath, "config", "update", "--json", `{"menubar_title_mode":"compact"}`}, &stdout, &stderr)
-		if code != 0 {
-			t.Fatalf("exit = %d, stderr: %s", code, stderr.String())
+		if code == 0 {
+			t.Fatalf("exit = 0, want non-zero for removed --json input")
 		}
-		if !strings.Contains(stderr.String(), "deprecated") {
-			t.Fatalf("stderr = %q, want deprecation warning", stderr.String())
-		}
-	})
-
-	t.Run("both flags error", func(t *testing.T) {
-		cfgPath := setup(t)
-		var stdout, stderr bytes.Buffer
-		code := runCLI([]string{"--config", cfgPath, "config", "update", "--payload", "{}", "--json", "{}"}, &stdout, &stderr)
-		if code != 1 {
-			t.Fatalf("exit = %d, want 1", code)
-		}
-		if !strings.Contains(stderr.String(), "not both") {
-			t.Fatalf("stderr = %q, want both-flags error", stderr.String())
+		if !strings.Contains(stderr.String(), "unknown flag: --json") {
+			t.Fatalf("stderr = %q, want unknown flag error", stderr.String())
 		}
 	})
 
