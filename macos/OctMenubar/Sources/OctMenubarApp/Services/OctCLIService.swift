@@ -42,6 +42,23 @@ struct OctCLIService {
         }
     }
 
+    /// Arguments for the long-lived usage stream: NDJSON snapshots over one
+    /// resident `oct usage --json --watch` process. The app's refresh timer
+    /// drives the cadence through stdin `refresh` lines, so the Go ticker is
+    /// disabled (`--interval 0s`). Alerts are evaluated inside the watch
+    /// helper on their own low-frequency cadence.
+    static let usageStreamArguments = ["usage", "--json", "--watch", "--interval", "0s"]
+
+    @MainActor
+    func makeUsageStreamClient() -> UsageStreamClient {
+        UsageStreamClient(
+            executableURL: executableURL,
+            searchedPaths: searchedPaths,
+            arguments: Self.usageStreamArguments,
+            stallTimeout: refreshDeadline
+        )
+    }
+
     /// Builds a snapshot from usage output plus a (possibly cached)
     /// configuration. The configuration is injected by the caller — the
     /// shared ConfigurationStore — instead of re-reading it on every refresh.
@@ -644,7 +661,7 @@ struct OctCLIService {
 
 /// Lock-guarded accumulator shared between pipe-reading callbacks and the
 /// awaiting caller. @unchecked Sendable: all access goes through NSLock.
-private final class LockedBuffer: @unchecked Sendable {
+final class LockedBuffer: @unchecked Sendable {
     private let lock = NSLock()
     private var data = Data()
 
@@ -665,7 +682,7 @@ private final class LockedBuffer: @unchecked Sendable {
 /// arrive on pipe threads and may split a line (or a multi-byte character)
 /// mid-way, so bytes accumulate until a newline. The trailing partial line —
 /// a crash can die mid-record — flushes at EOF.
-private final class LockedLineBuffer: @unchecked Sendable {
+final class LockedLineBuffer: @unchecked Sendable {
     private let lock = NSLock()
     private var data = Data()
 

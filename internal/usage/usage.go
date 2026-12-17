@@ -411,6 +411,17 @@ func PrintJSON(results []UsageResult) error {
 // PrintJSONWithTrends is PrintJSON plus an optional per-result "history"
 // object; trends[i] belongs to results[i] (nil entries/slice omit it).
 func PrintJSONWithTrends(results []UsageResult, trends []*HistoryTrend) error {
+	data, err := FormatJSONWithTrends(results, trends, true)
+	if err != nil {
+		return err
+	}
+	fmt.Println(string(data))
+	return nil
+}
+
+// FormatJSONWithTrends renders the usage JSON payload. pretty=false emits a
+// single-line document for NDJSON streaming (usage --json --watch).
+func FormatJSONWithTrends(results []UsageResult, trends []*HistoryTrend, pretty bool) ([]byte, error) {
 	type UsageResultCompact struct {
 		Provider             string              `json:"provider"`
 		Plan                 string              `json:"plan,omitempty"`
@@ -479,12 +490,10 @@ func PrintJSONWithTrends(results []UsageResult, trends []*HistoryTrend) error {
 		}
 	}
 
-	data, err := json.MarshalIndent(payload, "", "  ")
-	if err != nil {
-		return err
+	if pretty {
+		return json.MarshalIndent(payload, "", "  ")
 	}
-	fmt.Println(string(data))
-	return nil
+	return json.Marshal(payload)
 }
 
 func classifySummaryStatus(r UsageResult) string {
