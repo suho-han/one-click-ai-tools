@@ -69,8 +69,20 @@ struct OctCLIService {
         let titleMode = configuration?.menubarTitleMode ?? .oct
         let refreshInterval = configuration?.refreshInterval ?? refreshInterval
         // High-frequency menubar refresh skips alert evaluation; alerts are
-        // handled on their own lower-frequency schedule.
-        let output = try await runAndCapture(arguments: ["usage", "--json", "--no-alerts"])
+        // handled on their own lower-frequency schedule. Older CLI builds
+        // predate --no-alerts (and --watch), so retry the plain one-shot form
+        // only for that specific flag-parse failure.
+        let output: String
+        do {
+            output = try await runAndCapture(arguments: ["usage", "--json", "--no-alerts"])
+        } catch let error as OctCLIServiceError {
+            if case .nonZeroExit(_, let stderr) = error,
+               Self.isUnknownFlagError(stderr, flag: "--no-alerts") {
+                output = try await runAndCapture(arguments: ["usage", "--json"])
+            } else {
+                throw error
+            }
+        }
         let data = Data(output.utf8)
         let response = try JSONDecoder().decode(UsageResponse.self, from: data)
         return UsageSnapshot.from(
@@ -151,9 +163,14 @@ struct OctCLIService {
     }
 
     static func isUnknownFlagError(_ stderr: String) -> Bool {
+        isUnknownFlagError(stderr, flag: "--payload")
+    }
+
+    static func isUnknownFlagError(_ stderr: String, flag: String) -> Bool {
         let lowered = stderr.lowercased()
-        return lowered.contains("unknown flag: --payload")
-            || lowered.contains("flag provided but not defined: -payload")
+        let bare = flag.hasPrefix("--") ? String(flag.dropFirst(2)) : flag
+        return lowered.contains("unknown flag: \(flag.lowercased())")
+            || lowered.contains("flag provided but not defined: -\(bare.lowercased())")
     }
 
     /// Launch-at-login registration for this track's menubar daemon, as

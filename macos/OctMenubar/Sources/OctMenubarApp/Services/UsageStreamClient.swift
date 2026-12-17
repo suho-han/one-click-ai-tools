@@ -23,6 +23,7 @@ final class UsageStreamClient {
     private let lineBuffer = LockedLineBuffer()
     private let stderrBuffer = LockedBuffer()
     private var stallTask: Task<Void, Never>?
+    private var awaitingSnapshot = false
     private var isStopping = false
     private var didReportTermination = false
 
@@ -104,6 +105,7 @@ final class UsageStreamClient {
         self.stderrPipe = stderrPipe
         isStopping = false
         didReportTermination = false
+        awaitingSnapshot = true
         armStallWatchdog()
     }
 
@@ -112,6 +114,8 @@ final class UsageStreamClient {
     /// fetch without spawning anything.
     func requestRefresh() {
         guard let stdinPipe, let process, process.isRunning else { return }
+        awaitingSnapshot = true
+        armStallWatchdog()
         do {
             try stdinPipe.fileHandleForWriting.write(contentsOf: Data("refresh\n".utf8))
         } catch {
@@ -129,26 +133,34 @@ final class UsageStreamClient {
     private func handle(line: String) {
         let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        // Any output proves the helper is alive; only valid snapshots reset
-        // presentation state.
-        armStallWatchdog()
         guard let data = trimmed.data(using: .utf8),
               let response = try? JSONDecoder().decode(UsageResponse.self, from: data) else {
+            // Non-JSON output still proves the helper is alive while a
+            // snapshot is pending, but must not arm the watchdog while idle.
+            if awaitingSnapshot {
+                armStallWatchdog()
+            }
             return
         }
+        // A valid snapshot completes the pending refresh. Between refreshes
+        // the helper is intentionally silent (`--interval 0s` plus a 60s
+        // menubar timer), so the watchdog only guards requested snapshots.
+        awaitingSnapshot = false
+        stallTask?.cancel()
+        stallTask = nil
         onSnapshot?(response)
     }
 
     private func armStallWatchdog() {
         stallTask?.cancel()
         stallTask = nil
-        guard stallTimeout > 0 else { return }
+        guard stallTimeout > 0, awaitingSnapshot else { return }
         let timeout = stallTimeout
         stallTask = Task { [weak self] in
             let nanoseconds = UInt64(max(timeout, 0) * 1_000_000_000)
             try? await Task.sleep(nanoseconds: nanoseconds)
             guard !Task.isCancelled else { return }
-            guard let self, self.process != nil else { return }
+            guard let self, self.process != nil, self.awaitingSnapshot else { return }
             self.reportTermination("usage stream produced no output within \(Int(timeout))s")
         }
     }
@@ -180,6 +192,7 @@ final class UsageStreamClient {
     }
 
     private func teardownProcess(terminate: Bool) {
+        awaitingSnapshot = false
         stallTask?.cancel()
         stallTask = nil
         stdoutPipe?.fileHandleForReading.readabilityHandler = nil

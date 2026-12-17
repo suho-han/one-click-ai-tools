@@ -106,6 +106,61 @@ final class UsageStreamClientTests: XCTestCase {
         XCTAssertTrue(terminations[0].contains("no output"), terminations[0])
     }
 
+    func testStreamStaysAliveWhileIdleBeyondStallTimeout() async throws {
+        let line = Self.usageLine(provider: "codex", used: "10")
+        let stub = try writeExecutableStub("""
+        echo '\(line)'
+        while IFS= read -r request; do
+            if [ "$request" = "refresh" ]; then
+                echo '\(line)'
+            fi
+        done
+        """)
+        let client = UsageStreamClient(executableURL: stub, stallTimeout: 1)
+        var snapshots: [UsageResponse] = []
+        var terminations: [String] = []
+        client.onSnapshot = { snapshots.append($0) }
+        client.onTermination = { terminations.append($0) }
+        try client.start()
+        addTeardownBlock { @MainActor in client.stop() }
+
+        let loaded = await waitFor(3) { snapshots.count == 1 }
+        XCTAssertTrue(loaded)
+        try? await Task.sleep(nanoseconds: 1_500_000_000)
+        XCTAssertTrue(terminations.isEmpty, "normal idle between refreshes must not trip the watchdog")
+
+        client.requestRefresh()
+        let refreshed = await waitFor(3) { snapshots.count == 2 }
+        XCTAssertTrue(refreshed, "refresh after an idle period must still produce a snapshot")
+        XCTAssertTrue(terminations.isEmpty)
+    }
+
+    func testStalledRefreshRequestReportsTermination() async throws {
+        let line = Self.usageLine(provider: "codex", used: "10")
+        let stub = try writeExecutableStub("""
+        echo '\(line)'
+        while IFS= read -r request; do
+            if [ "$request" = "refresh" ]; then
+                sleep 5
+            fi
+        done
+        """)
+        let client = UsageStreamClient(executableURL: stub, stallTimeout: 1)
+        var snapshots: [UsageResponse] = []
+        var terminations: [String] = []
+        client.onSnapshot = { snapshots.append($0) }
+        client.onTermination = { terminations.append($0) }
+        try client.start()
+        addTeardownBlock { @MainActor in client.stop() }
+
+        let loaded = await waitFor(3) { snapshots.count == 1 }
+        XCTAssertTrue(loaded)
+        client.requestRefresh()
+        let stalled = await waitFor(3) { terminations.count == 1 }
+        XCTAssertTrue(stalled, "a refresh request with no output must hit the stall watchdog")
+        XCTAssertTrue(terminations[0].contains("no output"), terminations[0])
+    }
+
     func testViewModelUsesStreamAndRequestsRefreshThroughStdin() async throws {
         let first = Self.usageLine(provider: "codex", used: "10")
         let second = Self.usageLine(provider: "codex", used: "80")

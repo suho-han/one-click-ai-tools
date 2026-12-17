@@ -4,12 +4,16 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/viper"
 	"github.com/suho-han/one-click-ai-tools/internal/usage"
 )
 
@@ -161,6 +165,97 @@ func TestRunUsageWatchRefreshesOnIntervalAndStopsOnCancel(t *testing.T) {
 	}
 	if lines := strings.Count(strings.TrimSpace(stdout.String()), "\n") + 1; lines < 3 {
 		t.Fatalf("emitted %d snapshots, want at least 3\n%s", lines, stdout.String())
+	}
+}
+
+func TestRunUsageWatchReloadsConfigBeforeEachFetch(t *testing.T) {
+	var events []string
+	err := runUsageWatch(t.Context(), usageCmd, usageWatchOptions{
+		interval:  0,
+		noHistory: true,
+		noTrend:   true,
+		noAlerts:  true,
+		stdin:     strings.NewReader("refresh\nrefresh\n"),
+		stdout:    io.Discard,
+		reloadConfig: func() error {
+			events = append(events, "reload")
+			return nil
+		},
+		fetch: func(context.Context) ([]usage.UsageResult, error) {
+			events = append(events, "fetch")
+			return []usage.UsageResult{{Provider: "codex", Status: "ok", Used: "1"}}, nil
+		},
+	})
+	if err != nil {
+		t.Fatalf("runUsageWatch returned error: %v", err)
+	}
+	want := "reload,fetch,reload,fetch,reload,fetch"
+	if got := strings.Join(events, ","); got != want {
+		t.Fatalf("events = %q, want %q", got, want)
+	}
+}
+
+func TestRunUsageWatchConfigReloadFailureKeepsStreaming(t *testing.T) {
+	fetches := 0
+	stderr := bytes.Buffer{}
+	err := runUsageWatch(t.Context(), usageCmd, usageWatchOptions{
+		interval:  0,
+		noHistory: true,
+		noTrend:   true,
+		noAlerts:  true,
+		stdin:     strings.NewReader("refresh\n"),
+		stdout:    io.Discard,
+		stderr:    &stderr,
+		reloadConfig: func() error {
+			return errors.New("invalid yaml")
+		},
+		fetch: func(context.Context) ([]usage.UsageResult, error) {
+			fetches++
+			return []usage.UsageResult{{Provider: "codex", Status: "ok", Used: "1"}}, nil
+		},
+	})
+	if err != nil {
+		t.Fatalf("runUsageWatch returned error: %v", err)
+	}
+	if fetches != 2 {
+		t.Fatalf("fetches = %d, want 2 with failed reloads", fetches)
+	}
+	if !strings.Contains(stderr.String(), "watch config reload failed") {
+		t.Fatalf("stderr = %q, want config reload warning", stderr.String())
+	}
+}
+
+func TestReloadUsageWatchConfigPicksUpFileChanges(t *testing.T) {
+	viper.Reset()
+	t.Cleanup(viper.Reset)
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(path, []byte("usage_alert_threshold_percent: 70\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	viper.SetConfigFile(path)
+	if err := viper.ReadInConfig(); err != nil {
+		t.Fatalf("initial config read: %v", err)
+	}
+
+	if err := os.WriteFile(path, []byte("usage_alert_threshold_percent: 85\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := reloadUsageWatchConfig(); err != nil {
+		t.Fatalf("reloadUsageWatchConfig returned error: %v", err)
+	}
+	if got := viper.GetFloat64("usage_alert_threshold_percent"); got != 85 {
+		t.Fatalf("threshold after reload = %v, want 85", got)
+	}
+
+	// A malformed file must not wipe the last good config.
+	if err := os.WriteFile(path, []byte(":\ninvalid"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := reloadUsageWatchConfig(); err == nil {
+		t.Fatal("expected parse error for malformed config")
+	}
+	if got := viper.GetFloat64("usage_alert_threshold_percent"); got != 85 {
+		t.Fatalf("threshold after failed reload = %v, want previous value 85", got)
 	}
 }
 

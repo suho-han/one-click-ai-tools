@@ -3,6 +3,7 @@ package cmd
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/viper"
 	"github.com/suho-han/one-click-ai-tools/internal/usage"
 )
 
@@ -31,6 +33,23 @@ type usageWatchOptions struct {
 	now           func() time.Time
 	fetch         func(context.Context) ([]usage.UsageResult, error)
 	alert         func(*cobra.Command, []usage.UsageResult, bool)
+	reloadConfig  func() error
+}
+
+// reloadUsageWatchConfig re-reads the config file before each watch fetch so
+// the long-lived helper observes provider, credential, and alert changes
+// saved by the menubar. A missing file is not an error (fresh install or
+// tests); a malformed file keeps the previous config active and reports the
+// parse error so the watch loop can warn and continue.
+func reloadUsageWatchConfig() error {
+	if err := viper.ReadInConfig(); err != nil {
+		var notFound viper.ConfigFileNotFoundError
+		if errors.As(err, &notFound) || errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	return nil
 }
 
 // runUsageWatch keeps one long-lived `oct usage --json --watch` process alive
@@ -58,6 +77,9 @@ func runUsageWatch(ctx context.Context, cmd *cobra.Command, opts usageWatchOptio
 	if opts.alert == nil {
 		opts.alert = maybeSendUsageAlerts
 	}
+	if opts.reloadConfig == nil {
+		opts.reloadConfig = reloadUsageWatchConfig
+	}
 	if opts.alertInterval <= 0 {
 		opts.alertInterval = usageWatchAlertInterval
 	}
@@ -82,6 +104,9 @@ func runUsageWatch(ctx context.Context, cmd *cobra.Command, opts usageWatchOptio
 
 	var lastAlert time.Time
 	emit := func(initial bool) error {
+		if err := opts.reloadConfig(); err != nil {
+			fmt.Fprintf(opts.stderr, "[oct] watch config reload failed (keeping previous config): %v\n", err)
+		}
 		results, err := opts.fetch(ctx)
 		if err != nil {
 			return fmt.Errorf("fetch usage: %w", err)
