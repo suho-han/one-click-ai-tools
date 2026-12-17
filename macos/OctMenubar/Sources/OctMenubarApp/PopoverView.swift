@@ -140,10 +140,9 @@ struct PopoverView: View {
             // and spilled past the card background. Provider counts are
             // small, so eager layout costs nothing and sizes correctly.
             let providers = viewModel.snapshot.providers
-            // Column widths measured once from every provider's row strings,
-            // so each column fits its widest content and the bar is the same
-            // width in every row of every card.
-            let columnWidths = UsageRowMetrics.columnWidths(for: providers)
+            // Column widths were measured once in UsageSnapshot.from, so each
+            // column fits its widest content and body updates skip re-measuring.
+            let columnWidths = viewModel.snapshot.rowColumnWidths
             HStack(alignment: .top, spacing: providerColumnSpacing) {
                 providerColumn(providers.enumerated().filter { $0.offset.isMultiple(of: 2) }.map(\.element), columnWidths: columnWidths)
                 providerColumn(providers.enumerated().filter { !$0.offset.isMultiple(of: 2) }.map(\.element), columnWidths: columnWidths)
@@ -159,6 +158,7 @@ struct PopoverView: View {
                     provider: provider,
                     columnWidths: columnWidths,
                     isRefreshing: viewModel.isRefreshing,
+                    isVisible: viewModel.isPopoverVisible,
                     onResetCreditTap: isCodex && provider.resetCreditTarget != nil && (provider.resetCredits ?? 0) > 0 ? { viewModel.requestResetCredit(for: provider) } : nil,
                     isSpendingResetCredit: viewModel.isSpendingResetCredit,
                     loadResetCreditDetails: isCodex ? { try await viewModel.fetchResetCreditDetails(for: provider) } : nil,

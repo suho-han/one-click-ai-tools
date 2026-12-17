@@ -7,6 +7,9 @@ import SwiftUI
 final class UsageViewModel: ObservableObject {
     @Published private(set) var snapshot: UsageSnapshot
     @Published private(set) var isRefreshing = false
+    /// Mirrors the popover's shown state so card animations stay paused
+    /// while the panel is closed.
+    @Published private(set) var isPopoverVisible = false
     @Published private(set) var isSpendingResetCredit = false
     /// Card whose reset-credits badge was tapped — drives the confirmation
     /// alert. Nil when no confirmation is pending.
@@ -41,6 +44,11 @@ final class UsageViewModel: ObservableObject {
             }
         scheduleRefreshTimer()
         refresh()
+    }
+
+    func setPopoverVisible(_ visible: Bool) {
+        guard isPopoverVisible != visible else { return }
+        isPopoverVisible = visible
     }
 
     func refresh(now: Date = Date()) {
