@@ -5,8 +5,9 @@ import (
 	"encoding/csv"
 	"fmt"
 	"io"
-	"os/exec"
 	"strings"
+
+	"github.com/suho-han/one-click-ai-tools/internal/syscmd"
 )
 
 type Windows struct {
@@ -17,10 +18,12 @@ func (w *Windows) runSchtasks(args ...string) ([]byte, error) {
 	if w.run != nil {
 		return w.run(args...)
 	}
-	cmd := exec.Command("schtasks", args...)
+	cmd, ctx, cancel := syscmd.Command("schtasks", args...)
+	defer cancel()
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
+	err = syscmd.WrapError(ctx, "schtasks", err)
 	if err != nil && stderr.Len() > 0 {
 		return nil, fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String()))
 	}

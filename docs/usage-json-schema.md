@@ -68,7 +68,7 @@ directly and treat message heuristics as internal.
 | `reset_credit_details` | array | optional | Claude OAuth grants, each with `title`, `count` (remaining credits in that grant), optional model/window `scope`, and optional RFC 3339 `expires_at`. Codex details are listed by `oct usage reset-credit --provider codex[:account] --json`. |
 | `reset_credits_cached_at` | string | optional | RFC 3339 timestamp of the last successful Claude reset inventory check. Present only when the count comes from the local cache, not on a live confirmation. |
 | `source_detail` | string | optional | Diagnostic detail about the credential/refresh state used for the fetch. Free-form; not a stable vocabulary. |
-| `message` | string | optional | Short human-readable note, **truncated to 48 characters** in JSON output. Not a stable vocabulary — parse at your own risk. |
+| `message` | string | optional | Full human-readable diagnostic note. Table and other display renderers may shorten it for layout, but JSON output keeps the complete message. Not a stable vocabulary — parse at your own risk. |
 | `history` | object | optional | Local burn-rate forecast for this provider: `{"burn_rate_per_hour": 1.8, "eta_at": "2026-11-12T15:04:05Z", "samples": 7}`. `burn_rate_per_hour` is always present; `eta_at` is omitted when exhaustion is unknown or lands after the reported window reset. Omitted entirely when fewer than two local samples exist within the last 6 hours, or when the run used `--no-trend`. Derived only from local history (`~/.oct/state/usage-history.jsonl`), never from provider data. |
 
 Fields marked optional are omitted (Go `omitempty`) when empty; never rely on

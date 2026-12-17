@@ -263,17 +263,48 @@ func TestInstallationSelectionsAndDeviceAreLatestAllowlistedObservations(t *test
 	}
 }
 
-func TestRateLimitIsGlobal(t *testing.T) {
+func TestRateLimitIsPerClient(t *testing.T) {
 	s, _ := newService(t)
-	when := time.Now().UTC().Format(time.RFC3339)
-	for n := range 121 {
-		b := payload(t, sampleEvent("oct_command_started", fmt.Sprintf("%08x-0000-4000-8000-%012x", n, n), when))
-		w := post(t, s.IngestHandler(), b)
-		if n == 120 && w.Code != http.StatusTooManyRequests {
-			t.Fatalf("request %d status %d", n, w.Code)
+	s.rate = rateLimiter{limit: 1}
+	handler := s.IngestHandler()
+	sendSeq := 0
+	send := func(remote, forwarded string) int {
+		when := time.Now().UTC().Format(time.RFC3339)
+		invocation := fmt.Sprintf("%08x-0000-4000-8000-%012x", sendSeq, sendSeq)
+		sendSeq++
+		body := payload(t, sampleEvent("oct_command_started", invocation, when))
+		r := httptest.NewRequest(http.MethodPost, "/v1/events", bytes.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		r.RemoteAddr = remote
+		if forwarded != "" {
+			r.Header.Set("CF-Connecting-IP", forwarded)
 		}
-		if n < 120 && w.Code != http.StatusAccepted {
-			t.Fatalf("request %d status %d", n, w.Code)
-		}
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		return w.Code
+	}
+	if code := send("192.0.2.1:1234", ""); code != http.StatusAccepted {
+		t.Fatalf("first client accepted request = %d", code)
+	}
+	if code := send("192.0.2.1:1234", ""); code != http.StatusTooManyRequests {
+		t.Fatalf("first client over quota = %d", code)
+	}
+	if code := send("192.0.2.2:1234", ""); code != http.StatusAccepted {
+		t.Fatalf("second client must keep its own quota, got %d", code)
+	}
+	// The ingestion listener sits behind a loopback proxy: forwarded client
+	// headers split quotas by real client, while non-loopback callers cannot
+	// spoof the header to escape their own bucket.
+	if code := send("127.0.0.1:1234", "203.0.113.1"); code != http.StatusAccepted {
+		t.Fatalf("proxied client 1 = %d", code)
+	}
+	if code := send("127.0.0.1:1234", "203.0.113.2"); code != http.StatusAccepted {
+		t.Fatalf("proxied client 2 = %d", code)
+	}
+	if code := send("192.0.2.3:1234", "203.0.113.3"); code != http.StatusAccepted {
+		t.Fatalf("non-loopback first request = %d", code)
+	}
+	if code := send("192.0.2.3:1234", "203.0.113.4"); code != http.StatusTooManyRequests {
+		t.Fatalf("non-loopback header spoof must not bypass quota, got %d", code)
 	}
 }

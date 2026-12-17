@@ -229,6 +229,18 @@ func TestIsMenubarStopTarget(t *testing.T) {
 			want:    true,
 		},
 		{
+			name:    "Unrelated process sharing helper basename",
+			pid:     113,
+			command: "/tmp/unrelated/OctMenubarApp --demo",
+			want:    false,
+		},
+		{
+			name:    "Unrelated binary under a one-click-tools directory",
+			pid:     114,
+			command: "/tmp/one-click-tools/newsletter menubar",
+			want:    false,
+		},
+		{
 			name:    "Swift build is not a running helper",
 			pid:     105,
 			command: "/usr/bin/swift build --package-path /repo/macos/OctMenubar",

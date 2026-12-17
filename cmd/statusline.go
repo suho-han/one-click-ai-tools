@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -243,16 +244,26 @@ if [[ -s $_oct_completion_dir/_oct ]]; then
 fi
 
 # --- prompt segment (opt in with OCT_PROMPT=1) ---
-# Reads the last oct monitor snapshot; no provider/network calls per prompt.
+# Reads the last oct monitor snapshot; the prompt only loads a cached
+# segment and refreshes it in the background (at most one refresh at a time),
+# so a slow or wedged oct process never blocks every new prompt.
 typeset -g _oct_prompt_segment=""
 typeset -g _oct_prompt_last=0
+typeset -g _oct_prompt_cache="${XDG_CACHE_HOME:-$HOME/.cache}/oct/prompt-segment"
+typeset -g _oct_prompt_lock="${XDG_CACHE_HOME:-$HOME/.cache}/oct/prompt.lock"
 
 _oct_prompt_refresh() {
   (( _oct_prompt_last != 0 && SECONDS - _oct_prompt_last < ${OCT_PROMPT_INTERVAL:-5} )) && return
   _oct_prompt_last=$SECONDS
-  local out
-  out=$(%s usage --format compact --from-snapshot 2>/dev/null) || return
-  _oct_prompt_segment=${out//$'\n'/ }
+  if [[ -r $_oct_prompt_cache ]]; then
+    _oct_prompt_segment=$(<"$_oct_prompt_cache")
+  fi
+  [[ -d ${_oct_prompt_cache:h} ]] || mkdir -p ${_oct_prompt_cache:h}
+  # A lock left by a killed refresh is cleared after one minute.
+  [[ -d $_oct_prompt_lock ]] && find "$_oct_prompt_lock" -type d -mmin +1 -exec rmdir {} \; 2>/dev/null
+  if mkdir "$_oct_prompt_lock" 2>/dev/null; then
+    ( %s usage --format compact --from-snapshot 2>/dev/null >| "${_oct_prompt_cache}.tmp" && mv -f "${_oct_prompt_cache}.tmp" "$_oct_prompt_cache"; rmdir "$_oct_prompt_lock" ) &!
+  fi
 }
 
 if [[ ${OCT_PROMPT:-0} == 1 ]]; then
@@ -274,7 +285,11 @@ func statuslineQuote(s string) string {
 }
 
 func jsonEscape(s string) string {
-	return strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s)
+	data, err := json.Marshal(s)
+	if err != nil {
+		return s
+	}
+	return string(data[1 : len(data)-1])
 }
 
 func statuslineDefaultDir(target, goos string) (string, error) {

@@ -1,14 +1,60 @@
 package usage
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
 	"github.com/suho-han/one-click-ai-tools/internal/netclient"
 )
+
+func TestFetchCopilotLocalUsageReadsLogs(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	dir := filepath.Join(home, ".copilot", "session-state", "session-one")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	line := `{"type":"assistant.message","data":{"outputTokens":10}}` + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "events.jsonl"), []byte(line), 0o644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+
+	result := FetchCopilotLocalUsage(context.Background())
+	if result.Status != "ok" || result.Used != "1" {
+		t.Fatalf("result = %+v, want ok with 1 message", result)
+	}
+	if !strings.Contains(result.Message, "10 total tokens") {
+		t.Fatalf("Message = %q, want token total", result.Message)
+	}
+}
+
+func TestFetchCopilotLocalUsageHonorsCanceledContext(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	dir := filepath.Join(home, ".copilot", "session-state", "session-one")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "events.jsonl"), []byte("{}\n"), 0o644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	result := FetchCopilotLocalUsage(ctx)
+	if result.Status != "error" || !strings.Contains(result.Message, context.Canceled.Error()) {
+		t.Fatalf("result = %+v, want canceled error", result)
+	}
+}
 
 func TestFetchCopilotQuotaUsageMapsAICBudget(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -106,6 +106,39 @@ final class RefreshDeadlineTests: XCTestCase {
             "a late-landing result must not clobber the watchdog's error snapshot")
     }
 
+    func testFailedRefreshKeepsLastSuccessfulSnapshot() async throws {
+        let stub = try writeExecutableStub(#"""
+        state="$0-calls"
+        n=0
+        [ -f "$state" ] && n=$(cat "$state")
+        n=$((n+1))
+        printf '%s\n' "$n" > "$state"
+        if [ "$n" -eq 1 ]; then
+            echo '{"summary":{"total":1,"ok":1,"warn":0,"error":0},"results":[{"provider":"codex","status":"ok","used":"12.5","unit":"percent"}]}'
+        else
+            echo "temporary failure" >&2
+            exit 1
+        fi
+        """#)
+        addTeardownBlock { try? FileManager.default.removeItem(atPath: stub.path + "-calls") }
+        let viewModel = UsageViewModel(
+            service: OctCLIService(executableURL: stub),
+            configurationStore: ConfigurationStore()
+        )
+        let loaded = await waitFor(5) {
+            !viewModel.isRefreshing && viewModel.snapshot.providers.first?.status == .ok
+        }
+        XCTAssertTrue(loaded, "initial refresh should succeed")
+
+        viewModel.refresh()
+        let failed = await waitFor(5) {
+            !viewModel.isRefreshing && viewModel.refreshError != nil
+        }
+        XCTAssertTrue(failed, "second refresh should surface an error")
+        XCTAssertEqual(viewModel.snapshot.providers.first?.name, "codex", "last successful providers must stay visible")
+        XCTAssertEqual(viewModel.snapshot.providers.first?.status, .ok)
+    }
+
     func testSuccessfulRefreshStillPublishesSnapshot() async throws {
         let stub = try writeExecutableStub(Self.validUsageJSON)
         let service = OctCLIService(executableURL: stub)

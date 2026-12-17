@@ -3,6 +3,7 @@ package usage
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"os"
@@ -130,6 +131,18 @@ func usageFileInode(info os.FileInfo) uint64 {
 // line is left unconsumed so the next scan sees it whole once the writer
 // finishes it.
 func scanJSONLFromOffset(path string, offset int64, fn func(line []byte)) (int64, error) {
+	return scanJSONLFromOffsetContext(context.Background(), path, offset, fn)
+}
+
+// scanJSONLFromOffsetContext is scanJSONLFromOffset with cancellation support
+// so a long local session scan can stop before the fetch deadline.
+func scanJSONLFromOffsetContext(ctx context.Context, path string, offset int64, fn func(line []byte)) (int64, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return offset, err
+	}
 	file, err := os.Open(path)
 	if err != nil {
 		return offset, err
@@ -145,6 +158,9 @@ func scanJSONLFromOffset(path string, offset int64, fn func(line []byte)) (int64
 	reader := bufio.NewReaderSize(file, 64*1024)
 	next := offset
 	for {
+		if err := ctx.Err(); err != nil {
+			return next, err
+		}
 		line, readErr := reader.ReadBytes('\n')
 		if len(line) > 0 && line[len(line)-1] == '\n' {
 			if trimmed := bytes.TrimSpace(line); len(trimmed) > 0 {

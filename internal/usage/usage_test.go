@@ -18,6 +18,25 @@ import (
 	"github.com/spf13/viper"
 )
 
+func TestPrintJSONPreservesFullMessageAndUsesWriter(t *testing.T) {
+	long := strings.Repeat("auth diagnostic ", 12)
+	var buf bytes.Buffer
+	if err := PrintJSONWithTrendsTo(&buf, []UsageResult{{Provider: "codex", Status: "error", Message: long}}, nil); err != nil {
+		t.Fatalf("PrintJSONWithTrendsTo: %v", err)
+	}
+	var payload struct {
+		Results []struct {
+			Message string `json:"message"`
+		} `json:"results"`
+	}
+	if err := json.Unmarshal(buf.Bytes(), &payload); err != nil {
+		t.Fatalf("parse: %v\n%s", err, buf.String())
+	}
+	if len(payload.Results) != 1 || payload.Results[0].Message != long {
+		t.Fatalf("message = %q, want full %q", payload.Results[0].Message, long)
+	}
+}
+
 func TestPrintJSON_SummarySchemaAndCounts(t *testing.T) {
 	results := []UsageResult{
 		{Provider: "alpha", Plan: "plus", PlanSource: "codex auth.jwt id_token", Status: "ok", Used: "10"},

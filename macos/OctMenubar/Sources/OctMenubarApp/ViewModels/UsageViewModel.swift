@@ -6,6 +6,8 @@ import SwiftUI
 @MainActor
 final class UsageViewModel: ObservableObject {
     @Published private(set) var snapshot: UsageSnapshot
+    /// Last refresh error while a successful snapshot is still displayed.
+    @Published private(set) var refreshError: String?
     @Published private(set) var isRefreshing = false
     /// Mirrors the popover's shown state so card animations stay paused
     /// while the panel is closed.
@@ -37,6 +39,9 @@ final class UsageViewModel: ObservableObject {
     /// fired) cannot resurrect stale data or clobber a newer refresh.
     private var generation = 0
     private var watchdogTask: Task<Void, Never>?
+    /// False until the first successful refresh; failures before that show
+    /// the full error snapshot, later failures keep the last good data.
+    private var hasSuccessfulSnapshot = false
 
     init(service: OctCLIService, configurationStore: ConfigurationStore, usesUsageStream: Bool = true) {
         self.service = service
@@ -196,8 +201,14 @@ final class UsageViewModel: ObservableObject {
         switch outcome {
         case .success(let fresh):
             snapshot = fresh
+            hasSuccessfulSnapshot = true
+            refreshError = nil
         case .failure(let message):
-            snapshot = .error(message: message, refreshInterval: currentRefreshInterval())
+            if hasSuccessfulSnapshot {
+                refreshError = message
+            } else {
+                snapshot = .error(message: message, refreshInterval: currentRefreshInterval())
+            }
         }
         isRefreshing = false
     }
@@ -258,7 +269,11 @@ final class UsageViewModel: ObservableObject {
         do {
             try service.restartHelperDetached()
         } catch {
-            snapshot = .error(message: error.localizedDescription, refreshInterval: currentRefreshInterval())
+            if hasSuccessfulSnapshot {
+                refreshError = error.localizedDescription
+            } else {
+                snapshot = .error(message: error.localizedDescription, refreshInterval: currentRefreshInterval())
+            }
             return
         }
         NSApp.terminate(nil)

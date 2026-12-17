@@ -150,8 +150,8 @@ func TestScanCopilotSessionLogsCachesAndCountsAppends(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	msgs, tokens, found := scanCopilotSessionLogs(sessionDir)
-	if !found || msgs != 2 || tokens != 15 {
+	msgs, tokens, found, err := scanCopilotSessionLogs(context.Background(), sessionDir)
+	if err != nil || !found || msgs != 2 || tokens != 15 {
 		t.Fatalf("initial scan = %d msgs, %d tokens, found=%v; want 2/15/true", msgs, tokens, found)
 	}
 
@@ -162,8 +162,8 @@ func TestScanCopilotSessionLogsCachesAndCountsAppends(t *testing.T) {
 	fmt.Fprintln(f, `{"type":"assistant.message","data":{"outputTokens":7}}`)
 	f.Close()
 
-	msgs, tokens, found = scanCopilotSessionLogs(sessionDir)
-	if !found || msgs != 3 || tokens != 22 {
+	msgs, tokens, found, err = scanCopilotSessionLogs(context.Background(), sessionDir)
+	if err != nil || !found || msgs != 3 || tokens != 22 {
 		t.Fatalf("after append = %d msgs, %d tokens, found=%v; want 3/22/true", msgs, tokens, found)
 	}
 
@@ -174,7 +174,7 @@ func TestScanCopilotSessionLogsCachesAndCountsAppends(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(sessionB, "events.jsonl"), []byte(`{"type":"assistant.message","data":{"outputTokens":3}}`+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	msgs, tokens, _ = scanCopilotSessionLogs(sessionDir)
+	msgs, tokens, _, _ = scanCopilotSessionLogs(context.Background(), sessionDir)
 	if msgs != 4 || tokens != 25 {
 		t.Fatalf("with second session = %d msgs, %d tokens; want 4/25", msgs, tokens)
 	}
@@ -184,7 +184,7 @@ func TestScanCopilotSessionLogsCachesAndCountsAppends(t *testing.T) {
 	if err := os.WriteFile(eventsA, []byte(`{"type":"assistant.message","data":{"outputTokens":1}}`+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	msgs, tokens, _ = scanCopilotSessionLogs(sessionDir)
+	msgs, tokens, _, _ = scanCopilotSessionLogs(context.Background(), sessionDir)
 	if msgs != 2 || tokens != 4 {
 		t.Fatalf("after truncation = %d msgs, %d tokens; want 2/4", msgs, tokens)
 	}

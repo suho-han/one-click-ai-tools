@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/suho-han/one-click-ai-tools/internal/fsutil"
+	"github.com/suho-han/one-click-ai-tools/internal/syscmd"
 	"io"
 	"os"
 	"os/exec"
@@ -131,9 +132,8 @@ func (m *MacOS) Enable(task Task, interval string, hour int) error {
 		return err
 	}
 
-	exec.Command("launchctl", "unload", plistPath).Run()
-	cmd := exec.Command("launchctl", "load", plistPath)
-	if output, err := cmd.CombinedOutput(); err != nil {
+	_ = syscmd.Run("launchctl", "unload", plistPath)
+	if output, err := syscmd.CombinedOutput("launchctl", "load", plistPath); err != nil {
 		return fmt.Errorf("launchctl load failed: %v, output: %s", err, string(output))
 	}
 
@@ -151,7 +151,7 @@ func (m *MacOS) Disable(task Task) error {
 		return err
 	}
 	if status == "enabled" {
-		if out, err := exec.Command("launchctl", "unload", plistPath).CombinedOutput(); err != nil {
+		if out, err := syscmd.CombinedOutput("launchctl", "unload", plistPath); err != nil {
 			return fmt.Errorf("launchctl unload: %w: %s", err, strings.TrimSpace(string(out)))
 		}
 		if err := verifyDisabled(m, task); err != nil {
@@ -172,10 +172,11 @@ const launchctlNotFoundExit = 113
 // normal outcome (false, nil); any other launchctl failure is surfaced as an
 // error so it cannot masquerade as a disabled task.
 func realLaunchctlList(label string) (bool, error) {
-	cmd := exec.Command("launchctl", "list", label)
+	cmd, ctx, cancel := syscmd.Command("launchctl", "list", label)
+	defer cancel()
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	err := cmd.Run()
+	err := syscmd.WrapError(ctx, "launchctl list", cmd.Run())
 	if err == nil {
 		return true, nil
 	}

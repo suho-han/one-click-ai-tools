@@ -100,7 +100,7 @@ func TestFeedbackReportValidation(t *testing.T) {
 	}
 	for name, parts := range cases {
 		t.Run(name, func(t *testing.T) {
-			s.reportRate.count = 0 // isolate each case from the upload quota
+			s.reportRate = rateLimiter{limit: maxReportsPerMinute} // isolate each case from the upload quota
 			body, ct := reportBody(t, parts...)
 			w := reportPost(s, body, ct)
 			if w.Code != 400 && w.Code != 413 {

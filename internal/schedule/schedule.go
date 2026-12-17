@@ -7,6 +7,8 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+
+	"github.com/suho-han/one-click-ai-tools/internal/syscmd"
 )
 
 type Task string
@@ -45,18 +47,16 @@ var (
 	lookPath         = exec.LookPath
 	homeDirPath      = os.UserHomeDir
 	linuxCrontabList = func() ([]byte, error) {
-		return exec.Command("crontab", "-l").Output()
+		return syscmd.Output("crontab", "-l")
 	}
 	linuxCrontabWrite = func(content string) error {
-		cmd := exec.Command("crontab", "-")
-		cmd.Stdin = strings.NewReader(content)
-		if output, err := cmd.CombinedOutput(); err != nil {
+		if output, err := syscmd.CombinedOutputWithInput(strings.NewReader(content), "crontab", "-"); err != nil {
 			return fmt.Errorf("crontab failed: %v, output: %s", err, string(output))
 		}
 		return nil
 	}
 	linuxCrontabRemove = func() error {
-		return exec.Command("crontab", "-r").Run()
+		return syscmd.Run("crontab", "-r")
 	}
 	launchctlList = func(label string) (bool, error) {
 		return realLaunchctlList(label)

@@ -29,12 +29,20 @@ func FetchCopilotLocalUsage(ctx context.Context) UsageResult {
 	home, _ := os.UserHomeDir()
 	sessionDir := filepath.Join(home, ".copilot", "session-state")
 
-	totalMsgs, totalTokens, found := scanCopilotSessionLogs(sessionDir)
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	totalMsgs, totalTokens, found, err := scanCopilotSessionLogs(ctx, sessionDir)
+	if err != nil {
+		result.Status = "error"
+		result.Used = "n/a"
+		result.Message = "Copilot local session scan stopped: " + err.Error()
+		return result
+	}
 	if !found {
 		result.Message = "No local session logs found in ~/.copilot"
 		return result
 	}
-
 	result.Used = fmt.Sprintf("%d", totalMsgs)
 	if totalTokens > 0 {
 		result.Message = fmt.Sprintf("Estimated from local logs (%d total tokens)", totalTokens)

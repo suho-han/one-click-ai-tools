@@ -1,6 +1,7 @@
 package usage
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -21,9 +22,17 @@ type copilotScanCacheEntry struct {
 	Tokens   int    `json:"tokens"`
 }
 
-func scanCopilotSessionLogs(sessionDir string) (messages int, tokens int, found bool) {
+func scanCopilotSessionLogs(ctx context.Context, sessionDir string) (messages int, tokens int, found bool, err error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	var logFiles []string
+	// Per-entry walk errors were already best-effort; cancellation is surfaced
+	// so a huge history cannot keep scanning after the fetch deadline.
 	_ = filepath.Walk(sessionDir, func(path string, info os.FileInfo, err error) error {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
 		if err != nil || info == nil {
 			return nil
 		}
@@ -32,8 +41,11 @@ func scanCopilotSessionLogs(sessionDir string) (messages int, tokens int, found 
 		}
 		return nil
 	})
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return 0, 0, false, ctxErr
+	}
 	if len(logFiles) == 0 {
-		return 0, 0, false
+		return 0, 0, false, nil
 	}
 
 	cache := copilotScanCache{}
@@ -45,8 +57,11 @@ func scanCopilotSessionLogs(sessionDir string) (messages int, tokens int, found 
 	changed := false
 
 	for _, path := range logFiles {
-		info, err := os.Stat(path)
-		if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return 0, 0, false, ctxErr
+		}
+		info, statErr := os.Stat(path)
+		if statErr != nil {
 			continue
 		}
 		entry := cache.Files[path]
@@ -58,7 +73,7 @@ func scanCopilotSessionLogs(sessionDir string) (messages int, tokens int, found 
 			entry = copilotScanCacheEntry{}
 		}
 		if entry.Offset < info.Size() {
-			offset, scanErr := scanJSONLFromOffset(path, entry.Offset, func(line []byte) {
+			offset, scanErr := scanJSONLFromOffsetContext(ctx, path, entry.Offset, func(line []byte) {
 				var event struct {
 					Type string `json:"type"`
 					Data struct {
@@ -73,6 +88,9 @@ func scanCopilotSessionLogs(sessionDir string) (messages int, tokens int, found 
 					entry.Tokens += event.Data.OutputTokens
 				}
 			})
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return 0, 0, false, ctxErr
+			}
 			if scanErr == nil || offset > entry.Offset {
 				entry.Offset = offset
 				entry.Inode = inode
@@ -87,5 +105,5 @@ func scanCopilotSessionLogs(sessionDir string) (messages int, tokens int, found 
 	if changed || len(next.Files) != len(cache.Files) {
 		writeUsageScanCache(copilotScanCachePath(), next)
 	}
-	return messages, tokens, true
+	return messages, tokens, true, nil
 }

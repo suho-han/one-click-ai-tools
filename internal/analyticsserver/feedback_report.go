@@ -34,7 +34,7 @@ func (s *Service) ingestFeedbackReport(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	if !s.reportRate.allow() {
+	if !s.reportRate.allow(requestClientIP(r)) {
 		http.Error(w, "rate limit exceeded", http.StatusTooManyRequests)
 		return
 	}

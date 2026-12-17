@@ -5,10 +5,11 @@ import (
 	"encoding/xml"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/suho-han/one-click-ai-tools/internal/syscmd"
 )
 
 // The Swift menubar helper is installed as a minimal .app bundle
@@ -114,7 +115,7 @@ var signMenubarHelperBundle = func(bundleDir string) error {
 	if runtime.GOOS != "darwin" {
 		return nil
 	}
-	out, err := exec.Command("/usr/bin/codesign", "--force", "--sign", "-", bundleDir).CombinedOutput()
+	out, err := syscmd.CombinedOutput("/usr/bin/codesign", "--force", "--sign", "-", bundleDir)
 	if err != nil {
 		return fmt.Errorf("codesign: %v: %s", err, strings.TrimSpace(string(out)))
 	}

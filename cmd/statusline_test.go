@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
@@ -186,7 +187,7 @@ func TestStatuslineZshTarget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"oct completion zsh", "usage --format compact --from-snapshot", "OCT_PROMPT", "add-zsh-hook precmd", "/usr/local/bin/oct"} {
+	for _, want := range []string{"oct completion zsh", "usage --format compact --from-snapshot", "OCT_PROMPT", "add-zsh-hook precmd", "/usr/local/bin/oct", "prompt-segment", "prompt.lock", "&!"} {
 		if !strings.Contains(snip, want) {
 			t.Fatalf("snippet missing %q", want)
 		}
@@ -194,6 +195,27 @@ func TestStatuslineZshTarget(t *testing.T) {
 	out, errs, code := runStatusline(t, "statusline", "config", "zsh", "--path", "/usr/local/bin/oct")
 	if code != 0 || out != snip || !strings.Contains(errs, "# zsh snippet") {
 		t.Fatalf("code=%d err=%q", code, errs)
+	}
+}
+
+func TestStatuslineWaybarEscapesControlCharacters(t *testing.T) {
+	path := "/tmp/oct\"quote\nnewline\\backslash"
+	snip, err := statuslineSnippet("waybar", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg map[string]struct {
+		Exec string `json:"exec"`
+	}
+	if err := json.Unmarshal([]byte("{"+snip+"}"), &cfg); err != nil {
+		t.Fatalf("waybar snippet is not valid JSON after escaping: %v\n%s", err, snip)
+	}
+	want := statuslineQuote(path) + " usage --format waybar"
+	if cfg["custom/oct"].Exec != want {
+		t.Fatalf("exec = %q, want %q", cfg["custom/oct"].Exec, want)
+	}
+	if strings.Contains(snip, "\nnewline") || !strings.Contains(snip, `\n`) {
+		t.Fatalf("control character not JSON-escaped: %s", snip)
 	}
 }
 

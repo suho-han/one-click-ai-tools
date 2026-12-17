@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"time"
@@ -405,18 +406,25 @@ func fetchWithDeadline(ctx context.Context, provider string, fetcher func(contex
 }
 
 func PrintJSON(results []UsageResult) error {
-	return PrintJSONWithTrends(results, nil)
+	return PrintJSONWithTrendsTo(os.Stdout, results, nil)
 }
 
 // PrintJSONWithTrends is PrintJSON plus an optional per-result "history"
 // object; trends[i] belongs to results[i] (nil entries/slice omit it).
 func PrintJSONWithTrends(results []UsageResult, trends []*HistoryTrend) error {
+	return PrintJSONWithTrendsTo(os.Stdout, results, trends)
+}
+
+// PrintJSONWithTrendsTo writes the JSON payload to w. Display-only
+// truncation stays in table rendering; JSON consumers receive the full
+// diagnostic message.
+func PrintJSONWithTrendsTo(w io.Writer, results []UsageResult, trends []*HistoryTrend) error {
 	data, err := FormatJSONWithTrends(results, trends, true)
 	if err != nil {
 		return err
 	}
-	fmt.Println(string(data))
-	return nil
+	_, err = fmt.Fprintln(w, string(data))
+	return err
 }
 
 // FormatJSONWithTrends renders the usage JSON payload. pretty=false emits a
@@ -477,7 +485,7 @@ func FormatJSONWithTrends(results []UsageResult, trends []*HistoryTrend, pretty 
 			ResetCreditDetails:   r.ResetCreditDetails,
 			ResetCreditsCachedAt: r.ResetCreditsCachedAt,
 			SourceDetail:         r.SourceDetail,
-			Message:              truncateText(r.Message, 48),
+			Message:              r.Message,
 		})
 
 		switch classifySummaryStatus(r) {

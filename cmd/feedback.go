@@ -16,6 +16,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/suho-han/one-click-ai-tools/internal/feedback"
+	"github.com/suho-han/one-click-ai-tools/internal/syscmd"
 	"github.com/suho-han/one-click-ai-tools/internal/telemetry"
 )
 
@@ -377,19 +378,22 @@ func runGHCommand(ctx context.Context, title, body string) (string, error) {
 }
 
 func openBrowser(target string) error {
-	var c *exec.Cmd
+	name, args := "xdg-open", []string{target}
 	switch runtime.GOOS {
 	case "darwin":
-		c = exec.Command("open", target)
+		name = "open"
 	case "windows":
-		c = exec.Command("rundll32", "url.dll,FileProtocolHandler", target)
-	default:
-		c = exec.Command("xdg-open", target)
+		name, args = "rundll32", []string{"url.dll,FileProtocolHandler", target}
 	}
+	c, _, cancel := syscmd.Command(name, args...)
 	if err := c.Start(); err != nil {
+		cancel()
 		return err
 	}
-	go func() { _ = c.Wait() }()
+	go func() {
+		defer cancel()
+		_ = c.Wait()
+	}()
 	return nil
 }
 

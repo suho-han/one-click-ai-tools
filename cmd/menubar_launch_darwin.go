@@ -9,6 +9,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/suho-han/one-click-ai-tools/internal/syscmd"
 )
 
 func launchSwiftMenubarHelper(detached bool) (bool, error) {
@@ -81,7 +83,7 @@ func openMenubarHelperBundle(bundle, octPath, readyFile string, searched []strin
 	if readyFile != "" {
 		args = append(args, "--env", menubarReadyEnvKey+"="+readyFile)
 	}
-	if out, err := exec.Command("/usr/bin/open", args...).CombinedOutput(); err != nil {
+	if out, err := syscmd.CombinedOutput("/usr/bin/open", args...); err != nil {
 		return fmt.Errorf("swift menubar helper launch failed (%s): %v: %s", strings.Join(searched, ", "), err, strings.TrimSpace(string(out)))
 	}
 	if readyFile == "" {

@@ -19,7 +19,7 @@ func (s *Service) ingestFeedback(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	if !s.feedbackRate.allow() {
+	if !s.feedbackRate.allow(requestClientIP(r)) {
 		http.Error(w, "rate limit exceeded", http.StatusTooManyRequests)
 		return
 	}
