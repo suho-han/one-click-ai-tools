@@ -1,6 +1,7 @@
 package syscmd
 
 import (
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -12,9 +13,13 @@ func TestCombinedOutputReportsTimeout(t *testing.T) {
 	t.Cleanup(func() { timeout = original })
 
 	start := time.Now()
-	// The background child inherits stdout; WaitDelay must stop Wait from
-	// hanging on its pipe after the shell is killed.
-	_, err := CombinedOutput("/bin/sh", "-c", "sleep 3 & wait")
+	name, args := "/bin/sh", []string{"-c", "sleep 3 & wait"}
+	if runtime.GOOS == "windows" {
+		// The POSIX test holds stdout open with a background child; on
+		// Windows exercise the same deadline with the built-in ping delay.
+		name, args = "ping", []string{"-n", "4", "127.0.0.1"}
+	}
+	_, err := CombinedOutput(name, args...)
 	if err == nil {
 		t.Fatal("CombinedOutput returned nil for a hung command")
 	}
@@ -27,11 +32,15 @@ func TestCombinedOutputReportsTimeout(t *testing.T) {
 }
 
 func TestOutputReturnsCapturedOutput(t *testing.T) {
-	out, err := Output("/bin/sh", "-c", "printf ok")
+	name, args, want := "/bin/sh", []string{"-c", "printf ok"}, "ok"
+	if runtime.GOOS == "windows" {
+		name, args, want = "cmd", []string{"/C", "echo ok"}, "ok"
+	}
+	out, err := Output(name, args...)
 	if err != nil {
 		t.Fatalf("Output: %v", err)
 	}
-	if string(out) != "ok" {
-		t.Fatalf("output = %q, want ok", out)
+	if got := strings.TrimSpace(string(out)); got != want {
+		t.Fatalf("output = %q, want %q", got, want)
 	}
 }

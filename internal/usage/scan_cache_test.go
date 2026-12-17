@@ -301,6 +301,11 @@ func TestDetectCursorPlanCachesUntilAuthChangesOrTTLExpires(t *testing.T) {
 
 	// A new auth token changes the digest and forces a fresh probe.
 	authDir := filepath.Join(tmp, ".config", "cursor")
+	if runtime.GOOS == "windows" {
+		appData := filepath.Join(tmp, "AppData", "Roaming")
+		t.Setenv("APPDATA", appData)
+		authDir = filepath.Join(appData, "cursor")
+	}
 	if err := os.MkdirAll(authDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
