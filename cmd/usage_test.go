@@ -154,6 +154,32 @@ func TestUsageHelpUsesAntigravityCanonicalWording(t *testing.T) {
 	}
 }
 
+func TestUsageCommandNoAlertsSkipsAlertState(t *testing.T) {
+	home := t.TempDir()
+	isolateTestHome(t, home)
+	viperResetForTest(t)
+	viper.Set("usage_alert_enabled", true)
+	viper.Set("usage_alert_threshold_percent", 80)
+	t.Setenv("OCT_USAGE_HISTORY", "")
+
+	orig := usageFetcher
+	usageFetcher = func(ctx context.Context) ([]usage.UsageResult, error) {
+		return []usage.UsageResult{{Provider: "codex", Status: "ok", Unit: "percent", Used: "99", Buckets: map[string]string{"5h": "99"}}}, nil
+	}
+	defer func() { usageFetcher = orig }()
+
+	usageFlagSetter(t, "--json", "--no-alerts", "--no-history", "--no-trend")(t)
+	_ = captureCommandStdout(t, func() {
+		if err := usageCmd.RunE(usageCmd, nil); err != nil {
+			t.Fatalf("usage --json --no-alerts returned error: %v", err)
+		}
+	})
+	statePath := filepath.Join(home, ".oct", "state", "usage-alert-state.json")
+	if _, err := os.Stat(statePath); !os.IsNotExist(err) {
+		t.Fatalf("--no-alerts touched alert state file: %v", err)
+	}
+}
+
 func TestUsageCommandReturnsErrorForJSONFetchFailure(t *testing.T) {
 	orig := usageFetcher
 	usageFetcher = func(ctx context.Context) ([]usage.UsageResult, error) {

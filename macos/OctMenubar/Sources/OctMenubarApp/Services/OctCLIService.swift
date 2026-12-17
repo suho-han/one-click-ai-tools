@@ -51,7 +51,9 @@ struct OctCLIService {
     ) async throws -> UsageSnapshot {
         let titleMode = configuration?.menubarTitleMode ?? .oct
         let refreshInterval = configuration?.refreshInterval ?? refreshInterval
-        let output = try await runAndCapture(arguments: ["usage", "--json"])
+        // High-frequency menubar refresh skips alert evaluation; alerts are
+        // handled on their own lower-frequency schedule.
+        let output = try await runAndCapture(arguments: ["usage", "--json", "--no-alerts"])
         let data = Data(output.utf8)
         let response = try JSONDecoder().decode(UsageResponse.self, from: data)
         return UsageSnapshot.from(

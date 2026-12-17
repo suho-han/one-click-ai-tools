@@ -191,6 +191,7 @@ Legacy aliases 'gemini' and 'gemini-cli' still map to 'agy' for compatibility.`,
 		snapshotPath, _ := cmd.Flags().GetString("snapshot-path")
 		noHistory, _ := cmd.Flags().GetBool("no-history")
 		noTrend, _ := cmd.Flags().GetBool("no-trend")
+		noAlerts, _ := cmd.Flags().GetBool("no-alerts")
 
 		outputMode, err := resolveUsageOutputMode(jsonMode, compactMode, format)
 		if err != nil {
@@ -225,7 +226,9 @@ Legacy aliases 'gemini' and 'gemini-cli' still map to 'agy' for compatibility.`,
 				if err != nil {
 					return fmt.Errorf("fetch usage: %w", err)
 				}
-				maybeSendUsageAlerts(cmd, results, notifyMode)
+				if !noAlerts {
+					maybeSendUsageAlerts(cmd, results, notifyMode)
+				}
 				trends = recordAndLoadTrends(cmd, results, noHistory, noTrend)
 			}
 			if outputMode == "json" {
@@ -266,7 +269,9 @@ Legacy aliases 'gemini' and 'gemini-cli' still map to 'agy' for compatibility.`,
 		}
 
 		if len(fm.results) > 0 {
-			maybeSendUsageAlerts(cmd, fm.results, notifyMode)
+			if !noAlerts {
+				maybeSendUsageAlerts(cmd, fm.results, notifyMode)
+			}
 			trends := recordAndLoadTrends(cmd, fm.results, noHistory, noTrend)
 			if noTrend {
 				usage.PrintTable(fm.results)
@@ -329,6 +334,7 @@ func init() {
 	usageCmd.Flags().Bool("json", false, "Output in JSON format")
 	usageCmd.Flags().Bool("compact", false, "Output compact remaining usage (C-45% X-25%)")
 	usageCmd.Flags().Bool("notify", false, "Send usage alerts based on threshold/cooldown rules")
+	usageCmd.Flags().Bool("no-alerts", false, "Skip usage alert evaluation (for high-frequency callers that alert separately)")
 	usageCmd.Flags().String("format", "", "Structured output mode: json, compact, waybar, polybar, or swiftbar (overrides --json/--compact; statusline formats show remaining usage and hide providers without data)")
 	usageCmd.Flags().Bool("from-snapshot", false, "Render from the last 'oct monitor' snapshot instead of fetching live (requires --format)")
 	usageCmd.Flags().Bool("no-history", false, "Do not record this run in ~/.oct/state/usage-history.jsonl (also OCT_USAGE_HISTORY=0)")
