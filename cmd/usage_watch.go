@@ -59,6 +59,11 @@ func reloadUsageWatchConfig() error {
 // cancelled. Keeping the process resident avoids spawning `oct` every minute
 // and lets provider scan caches live in this process's memory.
 func runUsageWatch(ctx context.Context, cmd *cobra.Command, opts usageWatchOptions) error {
+	// Direct RunE calls in tests may not go through Execute, which is what
+	// installs the command context; never dereference a nil context here.
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if opts.stdin == nil {
 		opts.stdin = strings.NewReader("")
 	}

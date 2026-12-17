@@ -30,7 +30,7 @@ func usageFlagSetter(t *testing.T, args ...string) func(*testing.T) {
 	return func(t *testing.T) {
 		cmd := usageCmd
 		reset := func() {
-			for _, name := range []string{"json", "compact", "from-snapshot", "format", "snapshot-path", "no-history", "no-trend", "notify"} {
+			for _, name := range []string{"json", "compact", "from-snapshot", "format", "snapshot-path", "no-history", "no-trend", "no-alerts", "notify", "watch", "interval"} {
 				f := cmd.Flags().Lookup(name)
 				if err := f.Value.Set(f.DefValue); err != nil {
 					t.Fatalf("reset --%s: %v", name, err)
