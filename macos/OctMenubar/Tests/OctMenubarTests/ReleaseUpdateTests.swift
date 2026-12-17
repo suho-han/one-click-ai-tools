@@ -77,6 +77,56 @@ final class ReleaseUpdateTests: XCTestCase {
         let next = ReleaseUpdate(tag: "v0.1.10")
         XCTAssertFalse(monitor.shouldAttemptAutoInstall(for: next))
     }
+
+    @MainActor
+    func testNextCheckIntervalBacksOffAfterFailures() {
+        XCTAssertEqual(ReleaseUpdateMonitor.nextCheckInterval(failureCount: 0), 6 * 60 * 60)
+        XCTAssertEqual(ReleaseUpdateMonitor.nextCheckInterval(failureCount: 1), 30 * 60)
+        XCTAssertEqual(ReleaseUpdateMonitor.nextCheckInterval(failureCount: 2), 60 * 60)
+        XCTAssertEqual(ReleaseUpdateMonitor.nextCheckInterval(failureCount: 3), 2 * 60 * 60)
+        XCTAssertEqual(ReleaseUpdateMonitor.nextCheckInterval(failureCount: 4), 4 * 60 * 60)
+        XCTAssertEqual(ReleaseUpdateMonitor.nextCheckInterval(failureCount: 5), 6 * 60 * 60)
+        XCTAssertEqual(ReleaseUpdateMonitor.nextCheckInterval(failureCount: 50), 6 * 60 * 60)
+    }
+
+    @MainActor
+    func testCheckIfStaleRateLimitsPopoverChecks() async throws {
+        let suite = "oct-release-stale-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let container = FileManager.default.temporaryDirectory.appendingPathComponent("oct-release-stale-\(UUID())")
+        try FileManager.default.createDirectory(at: container, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: container) }
+        let executable = container.appendingPathComponent("oct")
+        let calls = container.appendingPathComponent("calls")
+        let script = """
+        #!/bin/sh
+        printf 'x\\n' >> '\(calls.path)'
+        printf '%s\\n' '{"available":true,"latest":"v0.1.9"}'
+        """
+        try script.write(to: executable, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
+
+        var current = Date(timeIntervalSince1970: 1_000_000)
+        let monitor = ReleaseUpdateMonitor(
+            currentVersion: "0.1.8",
+            service: OctCLIService(executableURL: executable),
+            defaults: defaults,
+            now: { current }
+        )
+        monitor.setAutomaticallyInstallUpdates(false)
+
+        await monitor.checkIfStale()
+        XCTAssertEqual(monitor.availableUpdate?.tag, "v0.1.9")
+        XCTAssertEqual(try String(contentsOf: calls, encoding: .utf8).split(separator: "\n").count, 1)
+
+        await monitor.checkIfStale()
+        XCTAssertEqual(try String(contentsOf: calls, encoding: .utf8).split(separator: "\n").count, 1)
+
+        current = current.addingTimeInterval(ReleaseUpdateMonitor.pollInterval + 1)
+        await monitor.checkIfStale()
+        XCTAssertEqual(try String(contentsOf: calls, encoding: .utf8).split(separator: "\n").count, 2)
+    }
 }
 
 @MainActor

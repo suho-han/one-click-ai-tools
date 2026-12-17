@@ -11,13 +11,18 @@ extension ReleaseUpdateMonitor {
     static let logger = Logger(subsystem: "app.oct.menubar", category: "release-update")
 }
 
-/// Checks for updates through the CLI every five minutes. Failures keep the
-/// last known state rather than hiding a previously available update.
+/// Checks for updates through the CLI every six hours. Failed checks back off
+/// from 30 minutes up to six hours instead of retrying every five minutes;
+/// failures keep the last known state rather than hiding a previously
+/// available update. Opening the popover triggers a check only when the last
+/// attempt is old enough.
 @MainActor
 final class ReleaseUpdateMonitor: ObservableObject {
     static let shared = ReleaseUpdateMonitor()
     static let repo = "suho-han/one-click-ai-tools"
-    static let pollInterval: TimeInterval = 5 * 60
+    static let pollInterval: TimeInterval = 6 * 60 * 60
+    static let initialRetryInterval: TimeInterval = 30 * 60
+    static let maxRetryInterval: TimeInterval = 6 * 60 * 60
 
     @Published private(set) var availableUpdate: ReleaseUpdate?
     let installer: ReleaseUpdateInstaller
@@ -27,26 +32,41 @@ final class ReleaseUpdateMonitor: ObservableObject {
     private var timer: Timer?
     private var hasStarted = false
     private var checkGeneration = 0
+    private var consecutiveFailures = 0
+    /// When the last check attempt finished (success or failure), used by
+    /// popover-open checks to avoid retrying on every open.
+    private(set) var lastCheckDate: Date?
     /// One automatic install attempt per tag per session, so a failed
     /// `oct update` does not retry on every poll interval.
     private var autoAttemptedTags: Set<String> = []
     private let checksReleaseBuild: Bool
     private let service: OctCLIService
     private let defaults: UserDefaults
+    private let now: () -> Date
 
     init(
         currentVersion: String = MenubarBuildVersion.version,
         service: OctCLIService = OctCLIService(),
-        defaults: UserDefaults = .standard
+        defaults: UserDefaults = .standard,
+        now: @escaping () -> Date = Date.init
     ) {
         self.checksReleaseBuild = currentVersion != "dev"
         self.service = service
         self.defaults = defaults
+        self.now = now
         self.installer = ReleaseUpdateInstaller(service: service)
         self.automaticallyChecksForUpdates =
             defaults.object(forKey: MenubarPreferences.automaticallyChecksForUpdatesKey) as? Bool ?? true
         self.automaticallyInstallUpdates =
             defaults.object(forKey: MenubarPreferences.automaticallyInstallUpdatesKey) as? Bool ?? true
+    }
+
+    /// Delay before the next automatic poll attempt.
+    static func nextCheckInterval(failureCount: Int) -> TimeInterval {
+        guard failureCount > 0 else { return pollInterval }
+        let exponent = min(failureCount - 1, 8)
+        let delay = initialRetryInterval * pow(2, Double(exponent))
+        return min(delay, maxRetryInterval)
     }
 
     func start() {
@@ -60,6 +80,7 @@ final class ReleaseUpdateMonitor: ObservableObject {
         defaults.set(enabled, forKey: MenubarPreferences.automaticallyChecksForUpdatesKey)
         automaticallyChecksForUpdates = enabled
         if enabled {
+            consecutiveFailures = 0
             beginPollingIfEnabled()
         } else {
             timer?.invalidate()
@@ -97,19 +118,52 @@ final class ReleaseUpdateMonitor: ObservableObject {
 
     private func beginPollingIfEnabled() {
         guard hasStarted, automaticallyChecksForUpdates, timer == nil else { return }
-        Task { await checkNow() }
-        timer = Timer.scheduledTimer(withTimeInterval: Self.pollInterval, repeats: true) { [weak self] _ in
-            Task { await self?.checkNow() }
+        // The first check runs immediately; every later check is scheduled
+        // one-shot so a failure can shorten the retry delay.
+        scheduleNextCheck(after: 0)
+    }
+
+    private func scheduleNextCheck(after delay: TimeInterval) {
+        timer?.invalidate()
+        guard hasStarted, automaticallyChecksForUpdates else {
+            timer = nil
+            return
         }
+        let timer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
+            Task { @MainActor in
+                await self?.pollOnce()
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    private func pollOnce() async {
+        guard automaticallyChecksForUpdates else { return }
+        await checkNow()
+        guard automaticallyChecksForUpdates else { return }
+        scheduleNextCheck(after: Self.nextCheckInterval(failureCount: consecutiveFailures))
+    }
+
+    /// Called when the popover opens: checks only when the last attempt is
+    /// old enough to justify a new subprocess/network call.
+    func checkIfStale(maxAge: TimeInterval = ReleaseUpdateMonitor.pollInterval) async {
+        guard checksReleaseBuild, automaticallyChecksForUpdates else { return }
+        if let lastCheckDate, now().timeIntervalSince(lastCheckDate) < maxAge {
+            return
+        }
+        await checkNow()
     }
 
     func checkNow() async {
         guard checksReleaseBuild, automaticallyChecksForUpdates else { return }
         let generation = checkGeneration
+        var succeeded = false
         do {
             let update = try await service.checkSelfUpdate()
             guard automaticallyChecksForUpdates, generation == checkGeneration else { return }
             availableUpdate = update
+            succeeded = true
             if let update = availableUpdate {
                 maybeAutoInstall(update)
             }
@@ -117,5 +171,8 @@ final class ReleaseUpdateMonitor: ObservableObject {
             // Lookup and subprocess failures leave the previous result visible.
             Self.logger.notice("Release check failed: \(error.localizedDescription, privacy: .public)")
         }
+        guard generation == checkGeneration else { return }
+        consecutiveFailures = succeeded ? 0 : consecutiveFailures + 1
+        lastCheckDate = now()
     }
 }

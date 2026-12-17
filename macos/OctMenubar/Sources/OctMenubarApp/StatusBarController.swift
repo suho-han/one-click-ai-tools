@@ -116,6 +116,7 @@ final class StatusBarController: NSObject, NSApplicationDelegate {
         }
         // Reload-on-open policy: pick up external (CLI) config changes.
         Task { await self.configurationStore.reload() }
+        Task { await self.releaseMonitor.checkIfStale() }
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         NSApp.activate(ignoringOtherApps: true)
     }
