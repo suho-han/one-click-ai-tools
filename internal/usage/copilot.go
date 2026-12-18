@@ -1,7 +1,6 @@
 package usage
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -9,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/spf13/viper"
 	"github.com/suho-han/one-click-ai-tools/internal/netclient"
@@ -34,75 +32,17 @@ func FetchCopilotLocalUsage(ctx context.Context) UsageResult {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	canceled := func(err error) UsageResult {
+	totalMsgs, totalTokens, found, err := scanCopilotSessionLogs(ctx, sessionDir)
+	if err != nil {
 		result.Status = "error"
 		result.Used = "n/a"
 		result.Message = "Copilot local session scan stopped: " + err.Error()
 		return result
 	}
-
-	var logFiles []string
-	// Per-entry walk errors were already best-effort; cancellation is surfaced
-	// so a huge history cannot keep scanning after the fetch deadline.
-	_ = filepath.Walk(sessionDir, func(path string, info os.FileInfo, err error) error {
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return ctxErr
-		}
-		if err != nil {
-			return nil
-		}
-		if !info.IsDir() && filepath.Base(path) == "events.jsonl" {
-			logFiles = append(logFiles, path)
-		}
-		return nil
-	})
-	if ctxErr := ctx.Err(); ctxErr != nil {
-		return canceled(ctxErr)
-	}
-
-	if len(logFiles) == 0 {
+	if !found {
 		result.Message = "No local session logs found in ~/.copilot"
 		return result
 	}
-
-	var totalMsgs int
-	var totalTokens int
-
-	for _, logFile := range logFiles {
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return canceled(ctxErr)
-		}
-		file, err := os.Open(logFile)
-		if err != nil {
-			continue
-		}
-
-		scanner := bufio.NewScanner(file)
-		// Session log lines can exceed the default 64KB scanner token.
-		scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
-		for scanner.Scan() {
-			if ctxErr := ctx.Err(); ctxErr != nil {
-				file.Close()
-				return canceled(ctxErr)
-			}
-			var line struct {
-				Type string `json:"type"`
-				Data struct {
-					OutputTokens int `json:"outputTokens"`
-				} `json:"data"`
-			}
-			if err := json.Unmarshal(scanner.Bytes(), &line); err == nil {
-				if line.Type == "assistant.message" {
-					totalMsgs++
-					if line.Data.OutputTokens > 0 {
-						totalTokens += line.Data.OutputTokens
-					}
-				}
-			}
-		}
-		file.Close()
-	}
-
 	result.Used = fmt.Sprintf("%d", totalMsgs)
 	if totalTokens > 0 {
 		result.Message = fmt.Sprintf("Estimated from local logs (%d total tokens)", totalTokens)
@@ -181,7 +121,7 @@ func FetchCopilotUsage(ctx context.Context) UsageResult {
 		token = os.Getenv("GITHUB_TOKEN")
 	}
 	if token == "" {
-		ghToken, err := commandOutput(ctx, 3*time.Second, "gh", "auth", "token")
+		ghToken, err := copilotGhAuthToken(ctx)
 		if err == nil && ghToken != "" {
 			token = ghToken
 			result.Source = "gh-cli"

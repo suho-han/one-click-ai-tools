@@ -9,6 +9,9 @@ struct ProviderCardView: View {
     /// True while the refresh that will replace this card's data is still
     /// in flight — drives the quota bars' pulsing shimmer.
     var isRefreshing: Bool = false
+    /// False while the popover is closed so the shimmer animation does not
+    /// keep ticking in the background.
+    var isVisible: Bool = true
     /// Fired when the user taps the reset-credits badge; nil (or a badgeless
     /// card) leaves the badge inert. The confirmation dialog lives in the
     /// popover, not here.
@@ -18,6 +21,7 @@ struct ProviderCardView: View {
     var onReconnect: (() -> Void)? = nil
     var isOpeningReconnectTerminal = false
     @AppStorage(MenubarPreferences.useProviderAccentColorsKey) private var useProviderAccentColors = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showsMessage = false
     @State private var showsResetCreditDetails = false
     @State private var fetchedResetCreditDetails: [ResetCreditDetail]? = nil
@@ -95,10 +99,16 @@ struct ProviderCardView: View {
             }
         )
         .onAppear {
-            setBarPulsing(isRefreshing)
+            setBarPulsing(isRefreshing && isVisible && !reduceMotion)
         }
         .onChange(of: isRefreshing) { _, refreshing in
-            setBarPulsing(refreshing)
+            setBarPulsing(refreshing && isVisible && !reduceMotion)
+        }
+        .onChange(of: isVisible) { _, visible in
+            setBarPulsing(isRefreshing && visible && !reduceMotion)
+        }
+        .onChange(of: reduceMotion) { _, reduce in
+            setBarPulsing(isRefreshing && isVisible && !reduce)
         }
         // Lift the whole card above its sibling cards while the bubble is
         // visible: the bubble hangs below the badge and overflows past this
@@ -138,7 +148,10 @@ struct ProviderCardView: View {
     /// the new value reads clearly. The repeatForever transaction is bound
     /// to the pulse-on change only, so the pulse-off change runs a plain
     /// ease-out that stops at opacity 1 instead of oscillating forever.
+    /// The pulse is suspended while the popover is hidden or Reduce Motion
+    /// is enabled.
     private func setBarPulsing(_ active: Bool) {
+        guard active != isBarPulsing else { return }
         if active {
             withAnimation(.easeInOut(duration: 0.55).repeatForever(autoreverses: true)) {
                 isBarPulsing = true

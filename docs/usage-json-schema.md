@@ -107,6 +107,17 @@ them being present with an empty value.
 }
 ```
 
+## Streaming (`--watch`, added 2026-12-17)
+
+`oct usage --json --watch [--interval 60s]` keeps one process alive and emits
+one compact single-line JSON document per refresh on stdout (NDJSON), using the
+same payload shape as above. The first snapshot is emitted immediately; further
+snapshots follow the `--interval` ticker (0 disables it) and each `refresh`
+line written to stdin. The stream exits cleanly when stdin reaches EOF or the
+process is cancelled. Non-JSON diagnostics go to stderr, never stdout. Alerts
+are evaluated inside the watch loop at most every 5 minutes unless
+`--no-alerts` is passed.
+
 ## Recommended consumer practice
 
 - Ignore unknown fields; they may appear without a release note.

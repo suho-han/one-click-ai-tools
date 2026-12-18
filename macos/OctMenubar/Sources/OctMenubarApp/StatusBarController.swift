@@ -4,7 +4,7 @@ import os
 import SwiftUI
 
 @MainActor
-final class StatusBarController: NSObject, NSApplicationDelegate {
+final class StatusBarController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private static let logger = Logger(subsystem: "app.oct.menubar", category: "lifecycle")
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let popover = NSPopover()
@@ -75,6 +75,7 @@ final class StatusBarController: NSObject, NSApplicationDelegate {
     private func configurePopover() {
         popover.behavior = .transient
         popover.animates = true
+        popover.delegate = self
         popover.contentSize = PopoverView.preferredSize(for: UsageSnapshot.placeholder.providers.count)
         popover.contentViewController = NSHostingController(rootView: PopoverView(viewModel: viewModel, releaseMonitor: releaseMonitor))
     }
@@ -116,7 +117,16 @@ final class StatusBarController: NSObject, NSApplicationDelegate {
         }
         // Reload-on-open policy: pick up external (CLI) config changes.
         Task { await self.configurationStore.reload() }
+        Task { await self.releaseMonitor.checkIfStale() }
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func popoverDidShow(_ notification: Notification) {
+        viewModel.setPopoverVisible(true)
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        viewModel.setPopoverVisible(false)
     }
 }

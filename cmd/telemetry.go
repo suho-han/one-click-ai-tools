@@ -83,7 +83,7 @@ func beginCommandTelemetry(cmd *cobra.Command, _ []string) {
 	} else if isTerminalPrompt(cmd.InOrStdin(), cmd.OutOrStdout()) {
 		source = "cli"
 	}
-	if source == "menubar" && (cmd == usageCmd || cmd == menubarDaemonCmd) {
+	if source == "menubar" && menubarTelemetryExcluded(cmd) {
 		return
 	}
 	inv.session = telemetry.Start(rootCmd.Context(), telemetry.Options{
@@ -92,6 +92,13 @@ func beginCommandTelemetry(cmd *cobra.Command, _ []string) {
 		Version:   rootCmd.Version,
 		Providers: selectedTelemetryProviders(viper.GetStringSlice("enabled_tools")),
 	}, telemetry.Command{Path: cmd.CommandPath(), Source: source})
+}
+
+// menubarTelemetryExcluded lists commands the menubar runs on a schedule or
+// in response to internal refreshes; their analytics events would measure the
+// extension rather than interactive CLI use.
+func menubarTelemetryExcluded(cmd *cobra.Command) bool {
+	return cmd == usageCmd || cmd == menubarDaemonCmd || cmd == updateCmd
 }
 
 // An empty enabled_tools setting means "all tools" to other commands, but

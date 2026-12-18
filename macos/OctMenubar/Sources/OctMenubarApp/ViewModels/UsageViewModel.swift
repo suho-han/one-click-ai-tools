@@ -9,6 +9,9 @@ final class UsageViewModel: ObservableObject {
     /// Last refresh error while a successful snapshot is still displayed.
     @Published private(set) var refreshError: String?
     @Published private(set) var isRefreshing = false
+    /// Mirrors the popover's shown state so card animations stay paused
+    /// while the panel is closed.
+    @Published private(set) var isPopoverVisible = false
     @Published private(set) var isSpendingResetCredit = false
     /// Card whose reset-credits badge was tapped — drives the confirmation
     /// alert. Nil when no confirmation is pending.
@@ -18,10 +21,19 @@ final class UsageViewModel: ObservableObject {
     @Published var reconnectError: String?
     @Published private(set) var isOpeningReconnectTerminal = false
 
+    /// After a stream failure, wait before spawning another watch helper so
+    /// an older CLI that does not understand --watch is not respawned every
+    /// minute; the one-shot fetch path runs in the meantime.
+    static let streamRetryCooldown: TimeInterval = 15 * 60
+
     private let service: OctCLIService
     private let configurationStore: ConfigurationStore
+    private let usesUsageStream: Bool
     private var refreshTimer: Timer?
     private var configurationCancellable: AnyCancellable?
+    private var streamClient: UsageStreamClient?
+    private var streamActive = false
+    private var streamRetryAfter: Date?
     /// Guards the refresh completion path: only the newest generation may
     /// publish, so a late result from a wedged refresh (watchdog already
     /// fired) cannot resurrect stale data or clobber a newer refresh.
@@ -31,9 +43,10 @@ final class UsageViewModel: ObservableObject {
     /// the full error snapshot, later failures keep the last good data.
     private var hasSuccessfulSnapshot = false
 
-    init(service: OctCLIService, configurationStore: ConfigurationStore) {
+    init(service: OctCLIService, configurationStore: ConfigurationStore, usesUsageStream: Bool = true) {
         self.service = service
         self.configurationStore = configurationStore
+        self.usesUsageStream = usesUsageStream
         self.snapshot = .placeholder
         // A configuration save (settings or external reload) reschedules the
         // refresh timer so the new interval applies immediately. Subscribing
@@ -45,31 +58,41 @@ final class UsageViewModel: ObservableObject {
                 self?.scheduleRefreshTimer()
             }
         scheduleRefreshTimer()
-        refresh()
+        // Initial load: start the resident watch helper (whose first fetch
+        // arrives over stdout) or fall back to a one-shot fetch.
+        refresh(now: Date(), requestStream: false)
+    }
+
+    func setPopoverVisible(_ visible: Bool) {
+        guard isPopoverVisible != visible else { return }
+        isPopoverVisible = visible
     }
 
     func refresh(now: Date = Date()) {
+        refresh(now: now, requestStream: true)
+    }
+
+    private func refresh(now: Date, requestStream: Bool) {
         guard !isRefreshing, !isSpendingResetCredit else { return }
+        if usesUsageStream {
+            if !streamActive {
+                startUsageStream()
+            }
+            if streamActive {
+                isRefreshing = true
+                generation += 1
+                armWatchdog(generation: generation)
+                if requestStream {
+                    streamClient?.requestRefresh()
+                }
+                return
+            }
+        }
         isRefreshing = true
         generation += 1
         let refreshGeneration = generation
         let configuration = configurationStore.snapshot
-        let refreshDeadline = service.refreshDeadline
-        watchdogTask?.cancel()
-        // Completion deadline: runProcess bounds its subprocess waits, but
-        // any single hang must never wedge the menubar (a stuck refresh once
-        // left isRefreshing true forever and every later refresh was dropped
-        // by the guard below). The watchdog fails this refresh and re-arms
-        // the timer-driven cycle; a late-landing result is discarded by the
-        // generation guard.
-        watchdogTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(refreshDeadline * 1_000_000_000))
-            guard !Task.isCancelled else { return }
-            self?.finishRefresh(
-                generation: refreshGeneration,
-                outcome: .failure("usage refresh did not finish within \(Int(refreshDeadline))s; it will retry on the next cycle")
-            )
-        }
+        armWatchdog(generation: refreshGeneration)
         Task.detached(priority: .userInitiated) { [service] in
             do {
                 let refreshed = try await service.fetchUsageSnapshot(configuration: configuration, now: now)
@@ -82,6 +105,85 @@ final class UsageViewModel: ObservableObject {
                 }
             }
         }
+    }
+
+    /// Completion deadline: runProcess bounds its subprocess waits, but any
+    /// single hang must never wedge the menubar (a stuck refresh once left
+    /// isRefreshing true forever and every later refresh was dropped by the
+    /// guard above). The watchdog fails this refresh and re-arms the
+    /// timer-driven cycle; a late-landing result is discarded by the
+    /// generation guard.
+    private func armWatchdog(generation refreshGeneration: Int) {
+        let refreshDeadline = service.refreshDeadline
+        watchdogTask?.cancel()
+        watchdogTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(refreshDeadline * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            self?.finishRefresh(
+                generation: refreshGeneration,
+                outcome: .failure("usage refresh did not finish within \(Int(refreshDeadline))s; it will retry on the next cycle")
+            )
+        }
+    }
+
+    private func startUsageStream() {
+        guard usesUsageStream, !streamActive else { return }
+        if let retryAfter = streamRetryAfter, Date() < retryAfter { return }
+        let client = service.makeUsageStreamClient()
+        client.onSnapshot = { [weak self] response in
+            self?.handleStreamSnapshot(response)
+        }
+        client.onTermination = { [weak self] message in
+            self?.handleStreamTermination(message)
+        }
+        do {
+            try client.start()
+            streamClient = client
+            streamActive = true
+        } catch {
+            streamClient = nil
+            streamActive = false
+            streamRetryAfter = Date().addingTimeInterval(Self.streamRetryCooldown)
+        }
+    }
+
+    private func handleStreamSnapshot(_ response: UsageResponse) {
+        let configuration = configurationStore.snapshot
+        let fresh = UsageSnapshot.from(
+            response: response,
+            refreshDate: Date(),
+            refreshInterval: configuration?.refreshInterval ?? service.refreshInterval,
+            titleMode: configuration?.menubarTitleMode ?? .oct
+        )
+        if isRefreshing {
+            finishRefresh(generation: generation, outcome: .success(fresh))
+        } else {
+            snapshot = fresh
+        }
+    }
+
+    private func handleStreamTermination(_ message: String) {
+        guard streamClient != nil else { return }
+        streamClient = nil
+        streamActive = false
+        streamRetryAfter = Date().addingTimeInterval(Self.streamRetryCooldown)
+        // A refresh waiting on the stream must not sit until the watchdog:
+        // clear it and fall back to the one-shot path immediately.
+        if isRefreshing {
+            watchdogTask?.cancel()
+            watchdogTask = nil
+            isRefreshing = false
+            generation += 1
+        }
+        refresh()
+    }
+
+    /// Stops the resident stream helper without publishing an error (used by
+    /// tests and app teardown).
+    func stopUsageStream() {
+        streamClient?.stop()
+        streamClient = nil
+        streamActive = false
     }
 
     private enum RefreshOutcome {

@@ -89,7 +89,7 @@ final class RefreshDeadlineTests: XCTestCase {
             processTimeout: 300,
             refreshDeadline: 0.5
         )
-        let viewModel = UsageViewModel(service: service, configurationStore: ConfigurationStore())
+        let viewModel = UsageViewModel(service: service, configurationStore: ConfigurationStore(), usesUsageStream: false)
 
         let recovered = await waitFor(5) {
             !viewModel.isRefreshing
@@ -142,7 +142,7 @@ final class RefreshDeadlineTests: XCTestCase {
     func testSuccessfulRefreshStillPublishesSnapshot() async throws {
         let stub = try writeExecutableStub(Self.validUsageJSON)
         let service = OctCLIService(executableURL: stub)
-        let viewModel = UsageViewModel(service: service, configurationStore: ConfigurationStore())
+        let viewModel = UsageViewModel(service: service, configurationStore: ConfigurationStore(), usesUsageStream: false)
 
         let refreshed = await waitFor(5) {
             !viewModel.isRefreshing && !viewModel.snapshot.isPlaceholder
@@ -164,7 +164,7 @@ final class RefreshDeadlineTests: XCTestCase {
         """#)
         let log = URL(fileURLWithPath: stub.path + "-logins")
         addTeardownBlock { try? FileManager.default.removeItem(at: log) }
-        let model = UsageViewModel(service: OctCLIService(executableURL: stub), configurationStore: ConfigurationStore())
+        let model = UsageViewModel(service: OctCLIService(executableURL: stub), configurationStore: ConfigurationStore(), usesUsageStream: false)
         let loaded = await waitFor(5) { !model.isRefreshing }
         guard loaded, model.snapshot.providers.count == 2 else { return XCTFail("missing provider rows") }
         model.reconnect(model.snapshot.providers[1])
@@ -210,7 +210,7 @@ final class RefreshDeadlineTests: XCTestCase {
             }
         }
         let service = OctCLIService(executableURL: stub, processTimeout: 8)
-        let viewModel = UsageViewModel(service: service, configurationStore: ConfigurationStore())
+        let viewModel = UsageViewModel(service: service, configurationStore: ConfigurationStore(), usesUsageStream: false)
         let initiallyReady = await waitFor(3) { !viewModel.isRefreshing && viewModel.snapshot.providers.first?.resetCredits == 2 }
         XCTAssertTrue(initiallyReady)
         let card = try XCTUnwrap(viewModel.snapshot.providers.first)
