@@ -1,6 +1,6 @@
 # Installation and command guide
 
-[← README](../README.en.md)
+[← README](../README.md)
 
 ### 🌐 Installation (GitHub Releases)
 

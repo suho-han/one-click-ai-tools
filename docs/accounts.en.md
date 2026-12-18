@@ -1,6 +1,6 @@
 # Managing accounts
 
-[← README](../README.en.md)
+[← README](../README.md)
 
 ## 👥 Multi-account (codex, kimi, qwen, grok)
 

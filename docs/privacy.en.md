@@ -1,6 +1,6 @@
 # Analytics and feedback
 
-[← README](../README.en.md)
+[← README](../README.md)
 
 To opt out, run `oct config set telemetry-enabled false`, or turn off **Share usage analytics** under menubar Settings → Automation → General and press **Save**.
 

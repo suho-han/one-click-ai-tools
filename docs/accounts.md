@@ -1,6 +1,6 @@
 # 계정과 API 키 관리
 
-[← README](../README.md)
+[← README](README.ko.md)
 
 ## 👥 멀티 계정 (codex, kimi, qwen, grok)
 

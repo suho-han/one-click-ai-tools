@@ -1,6 +1,6 @@
 # 설치와 명령어 가이드
 
-[← README](../README.md)
+[← README](README.ko.md)
 
 ### 🌐 설치 (GitHub Releases)
 

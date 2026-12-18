@@ -1,6 +1,6 @@
 # 사용 분석과 피드백
 
-[← README](../README.md)
+[← README](README.ko.md)
 
 끄려면 `oct config set telemetry-enabled false`를 실행하거나 메뉴바 Settings → Automation → General에서 **Share usage analytics**를 끄고 **Save**를 누르세요.
 
