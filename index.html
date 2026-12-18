@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>oct — 모든 AI 코딩 한도를 메뉴바에서</title>
-  <meta name="description" content="Claude Code, Codex 등 AI 코딩 CLI의 남은 쿼터와 리셋 시간을 확인하고, 전부 한 번에 업데이트하세요.">
+  <meta name="description" content="Claude Code, Codex 등 AI 코딩 CLI의 남은 쿼터와 리셋 시간을 Mac 메뉴바에서 확인하고, 전부 한 번에 업데이트하세요. macOS 전용.">
   <meta name="theme-color" content="#07090d">
   <meta property="og:type" content="website">
   <meta property="og:locale" content="ko_KR">
@@ -50,9 +50,8 @@
     button:hover{filter:brightness(1.07)} button:active{transform:scale(.98)}
     .meta{color:#6f7a8d;font-size:13px;font-family:var(--mono)}
     .providers{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;max-width:820px;margin:42px auto 0;padding:0;list-style:none}
-    .providers li{border:1px solid var(--line);background:rgba(255,255,255,.035);border-radius:999px;padding:8px 13px;color:#c7cedb;font-size:13px;font-weight:650}
-    .providers li::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--mint);margin-right:8px;vertical-align:1px}
-    .providers li:nth-child(3n+2)::before{background:var(--blue)} .providers li:nth-child(3n)::before{background:var(--orange)}
+    .providers li{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);background:rgba(255,255,255,.035);border-radius:999px;padding:6px 14px 6px 7px;color:#c7cedb;font-size:13px;font-weight:650}
+    .providers img{width:20px;height:20px;border-radius:6px;display:block}
     .shot{max-width:760px;margin:54px auto 0;position:relative}
     .shot::before{content:"";position:absolute;inset:12% 4% -4%;background:radial-gradient(closest-side,rgba(56,225,198,.22),transparent);filter:blur(38px);z-index:-1}
     .shot img{width:100%;height:auto;display:block;border:1px solid rgba(255,255,255,.14);border-radius:22px;box-shadow:0 34px 90px rgba(0,0,0,.55)}
@@ -105,12 +104,21 @@
         <code>brew install suho-han/tap/oct</code>
         <button type="button" data-copy aria-live="polite">복사</button>
       </div>
-      <p class="meta">free · open source · macOS / Linux / Windows</p>
+      <p class="meta">free · open source · macOS 전용</p>
 
       <ul class="providers" aria-label="지원 도구">
-        <li>Claude Code</li><li>Codex</li><li>Copilot</li><li>Cursor</li>
-        <li>OpenCode</li><li>Antigravity</li><li>Kimi</li><li>Qwen</li>
-        <li>Command Code</li><li>MiniMax</li><li>OpenRouter</li><li>Grok</li>
+        <li><img src="docs/images/logos/claude-code.svg" width="20" height="20" alt="" loading="lazy">Claude Code</li>
+        <li><img src="docs/images/logos/codex.svg" width="20" height="20" alt="" loading="lazy">Codex</li>
+        <li><img src="docs/images/logos/copilot.svg" width="20" height="20" alt="" loading="lazy">Copilot</li>
+        <li><img src="docs/images/logos/cursor.svg" width="20" height="20" alt="" loading="lazy">Cursor</li>
+        <li><img src="docs/images/logos/opencode.svg" width="20" height="20" alt="" loading="lazy">OpenCode</li>
+        <li><img src="docs/images/logos/antigravity.svg" width="20" height="20" alt="" loading="lazy">Antigravity</li>
+        <li><img src="docs/images/logos/kimi.svg" width="20" height="20" alt="" loading="lazy">Kimi</li>
+        <li><img src="docs/images/logos/qwen.svg" width="20" height="20" alt="" loading="lazy">Qwen</li>
+        <li><img src="docs/images/logos/commandcode.svg" width="20" height="20" alt="" loading="lazy">Command Code</li>
+        <li><img src="docs/images/logos/minimax.svg" width="20" height="20" alt="" loading="lazy">MiniMax</li>
+        <li><img src="docs/images/logos/openrouter.svg" width="20" height="20" alt="" loading="lazy">OpenRouter</li>
+        <li><img src="docs/images/logos/grok.svg" width="20" height="20" alt="" loading="lazy">Grok</li>
       </ul>
 
       <div class="shot">
@@ -157,12 +165,12 @@
       </section>
 
       <section class="closing">
-        <h2>토큰이 떨어지기 전에,<br>먼저 알아채세요.</h2>
+        <h2>Mac 메뉴바에서,<br>한도도 업데이트도 한눈에.</h2>
         <div class="install" aria-label="설치 명령">
           <code>brew install suho-han/tap/oct</code>
           <button type="button" data-copy aria-live="polite">복사</button>
         </div>
-        <p class="meta">별도 계정 없이 · 기존 CLI 로그인 재사용 · MIT</p>
+        <p class="meta">macOS 전용 · 별도 계정 없이 · 기존 CLI 로그인 재사용 · MIT</p>
       </section>
     </main>
 
