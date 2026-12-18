@@ -21,3 +21,9 @@ macos/OctMenubar/.build/
 # Local agent workspace config
 .zcode/
 .codex/
+/CLAUDE.md
+
+# Local tooling and retired npm packaging
+/skills/split-publish/
+/.zcodeignore
+/.npmignore
