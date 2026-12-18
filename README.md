@@ -1,10 +1,27 @@
-# 🚀 one-click-ai-tools (oct)
+<p align="center">
+  <img src="docs/images/logo.svg" width="96" alt="oct logo">
+</p>
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square)](https://opensource.org/licenses/MIT)
+<h1 align="center">one-click-ai-tools (oct)</h1>
+
+<p align="center">
+  <strong>AI 코딩 CLI를 하나의 바이너리로 정리합니다 — 전부 업데이트, 전부 쿼터 감시, 유지보수 예약.</strong><br>
+  Mac 메뉴바에서, 한도도 업데이트도 한눈에.
+</p>
+
+<p align="center">
+  <a href="https://suho-han.github.io/one-click-ai-tools/">웹사이트</a> /
+  <a href="https://suho-han.github.io/one-click-ai-tools/download.html">다운로드</a> /
+  <a href="https://github.com/suho-han/one-click-ai-tools/releases">릴리스</a>
+</p>
+
+<p align="center"><code>brew install suho-han/tap/oct</code></p>
+
+<p align="center">
+  <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square" alt="License: MIT"></a>
+</p>
 
 [English](README.en.md)
-
-> 🎯 **AI 코딩 CLI를 하나의 바이너리로 정리합니다 — 전부 업데이트, 전부 쿼터 감시, 유지보수 예약.**
 
 oct는 흩어져 있는 AI 코딩 도구 관리를 하나로 모으는 단일 Go 바이너리 CLI입니다.
 

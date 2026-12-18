@@ -1,10 +1,27 @@
-# 🚀 one-click-ai-tools (oct)
+<p align="center">
+  <img src="docs/images/logo.svg" width="96" alt="oct logo">
+</p>
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square)](https://opensource.org/licenses/MIT)
+<h1 align="center">one-click-ai-tools (oct)</h1>
+
+<p align="center">
+  <strong>One binary that organizes your AI coding CLIs — update them all, watch every quota plan, schedule the maintenance.</strong><br>
+  Every quota and update, right in your Mac menu bar.
+</p>
+
+<p align="center">
+  <a href="https://suho-han.github.io/one-click-ai-tools/">Website</a> /
+  <a href="https://suho-han.github.io/one-click-ai-tools/download.html">Download</a> /
+  <a href="https://github.com/suho-han/one-click-ai-tools/releases">Releases</a>
+</p>
+
+<p align="center"><code>brew install suho-han/tap/oct</code></p>
+
+<p align="center">
+  <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square" alt="License: MIT"></a>
+</p>
 
 [한국어](README.md)
-
-> 🎯 **One binary that organizes your AI coding CLIs — update them all, watch every quota plan, schedule the maintenance.**
 
 oct is a single Go binary that pulls scattered AI coding tool management into one place.
 
