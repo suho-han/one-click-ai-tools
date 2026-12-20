@@ -1,32 +1,6 @@
-# 🚀 one-click-ai-tools (oct)
+# Installation and command guide
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square)](https://opensource.org/licenses/MIT)
-
-[한국어](README.md)
-
-> 🎯 **One binary that organizes your AI coding CLIs — update them all, watch every quota plan, schedule the maintenance.**
-
-oct is a single Go binary that pulls scattered AI coding tool management into one place.
-
-- 🔄 **Update them all** — one command updates 10 AI coding CLIs (Claude Code, Codex, Copilot, Cursor, …) by auto-detecting each tool's install manager (brew/npm/official installers)
-- 📊 **Watch every quota plan** — collects 14 providers' subscription quotas into one table / JSON / macOS menubar
-- ⏰ **Schedule the maintenance** — register updates and session probes with launchd / cron / SchTasks, with threshold-based OS alerts
-
-<p align="center">
-  <img src="docs/images/menubar-popover.png" alt="oct menubar popover showing remaining quota per provider" width="440">
-  <br><sub>macOS menubar popover — remaining quota and time to reset per provider (sample data)</sub>
-</p>
-
-## 💡 Why oct
-
-Usage tools can't update; updaters can't show usage. oct's core bet is combining both in one binary.
-
-- 📦 **Single Go binary** — no Node/Python runtime, macOS / Linux / Windows
-- 🔀 **Hybrid collection** — queries each provider's usage API directly where one exists (remaining percentages, reset state); tools without an API (e.g. Qwen) fall back to local usage records
-- 🔑 **Reuses existing credentials** — uses the OAuth tokens / API keys your CLIs already saved; no separate sign-in
-- 🔍 **Manager auto-detection** — finds the manager each tool was installed with and runs the right update command (regression-tested)
-
-## ⚡ Quick Start
+[← README](../README.md)
 
 ### 🌐 Installation (GitHub Releases)
 
@@ -61,23 +35,7 @@ brew install suho-han/tap/oct
 
 The formula tracks the latest stable GitHub Release; prereleases stay on the install.sh channel.
 
-### ⏱️ Get started quickly
-
-```bash
-# 1. Pick your tools/providers (interactive)
-oct config
-
-# 2. Update every installed AI CLI — inspect the plan first
-oct agent-update --dry-run --explain
-oct agent-update
-
-# 3. See all quota plans at once
-oct usage            # human-readable table
-oct usage --json     # for scripts/pipes
-
-# 4. Keep it in the macOS menu bar
-oct menubar
-```
+[Accounts](accounts.en.md) · [Analytics and feedback](privacy.en.md)
 
 ## 🗺️ Command map
 
@@ -116,7 +74,7 @@ oct usage --json                 # JSON output
 oct usage --notify               # send alerts per threshold/cooldown rules
 ```
 
-`oct usage` computes burn rate and `ETA` from the last six hours of samples. The `--json` output shape is a documented stable contract: see [docs/usage-json-schema.md](docs/usage-json-schema.md).
+`oct usage` computes burn rate and `ETA` from the last six hours of samples. The `--json` output shape is a documented stable contract: see [docs/usage-json-schema.md](usage-json-schema.md).
 
 <details>
 <summary><b>🗂️ Usage history and fetch timeout</b></summary>
@@ -203,60 +161,27 @@ oct session-refresh --dry-run                                       # manual pro
 
 ## 🤖 Supported AI Agents (update targets)
 
-- <img src="docs/images/logos/claude-code.svg" width="18" height="18" alt=""> **Claude Code** (`@anthropic-ai/claude-code`)
-- <img src="docs/images/logos/commandcode.svg" width="18" height="18" alt=""> **Command Code** (`command-code`, binary: `commandcode` / `cmd`)
-- <img src="docs/images/logos/codex.svg" width="18" height="18" alt=""> **OpenAI Codex** (`@openai/codex`)
-- <img src="docs/images/logos/antigravity.svg" width="18" height="18" alt=""> **Antigravity CLI** (official installer, binary: `agy`)
-- <img src="docs/images/logos/copilot.svg" width="18" height="18" alt=""> **GitHub Copilot** (`@github/copilot`)
-- <img src="docs/images/logos/cursor.svg" width="18" height="18" alt=""> **Cursor CLI** (official `agent` install flow via `cursor.com/install`)
-- <img src="docs/images/logos/opencode.svg" width="18" height="18" alt=""> **OpenCode** (`opencode-ai`)
-- <img src="docs/images/logos/kimi.svg" width="18" height="18" alt=""> **Kimi Code** (`@moonshot-ai/kimi-code`, binary: `kimi`) — (experimental)
-- <img src="docs/images/logos/qwen.svg" width="18" height="18" alt=""> **Qwen Code** (`@qwen-code/qwen-code`, binary: `qwen`) — (experimental)
-- <img src="docs/images/logos/minimax.svg" width="18" height="18" alt=""> **MiniMax** (`mmx-cli`, binary: `mmx`) — (experimental)
+- <img src="images/logos/claude-code.svg" width="18" height="18" alt=""> **Claude Code** (`@anthropic-ai/claude-code`)
+- <img src="images/logos/commandcode.svg" width="18" height="18" alt=""> **Command Code** (`command-code`, binary: `commandcode` / `cmd`)
+- <img src="images/logos/codex.svg" width="18" height="18" alt=""> **OpenAI Codex** (`@openai/codex`)
+- <img src="images/logos/antigravity.svg" width="18" height="18" alt=""> **Antigravity CLI** (official installer, binary: `agy`)
+- <img src="images/logos/copilot.svg" width="18" height="18" alt=""> **GitHub Copilot** (`@github/copilot`)
+- <img src="images/logos/cursor.svg" width="18" height="18" alt=""> **Cursor CLI** (official `agent` install flow via `cursor.com/install`)
+- <img src="images/logos/opencode.svg" width="18" height="18" alt=""> **OpenCode** (`opencode-ai`)
+- <img src="images/logos/kimi.svg" width="18" height="18" alt=""> **Kimi Code** (`@moonshot-ai/kimi-code`, binary: `kimi`) — (experimental)
+- <img src="images/logos/qwen.svg" width="18" height="18" alt=""> **Qwen Code** (`@qwen-code/qwen-code`, binary: `qwen`) — (experimental)
+- <img src="images/logos/minimax.svg" width="18" height="18" alt=""> **MiniMax** (`mmx-cli`, binary: `mmx`) — (experimental)
 
 ### 👀 Standalone usage providers (usage-only, no CLI managed)
 
 These are plan/account services with no installable CLI; `oct usage` reports them only when listed in `agent_order` or `enabled_tools` (e.g. `oct config set tools zai`).
 
-- <img src="docs/images/logos/zai.svg" width="18" height="18" alt=""> **Z.ai (GLM Coding Plan)** — `ZAI_API_KEY` / `ZHIPU_API_KEY`, or an OpenCode `zai-coding-plan` login — (experimental)
-- <img src="docs/images/logos/deepseek.svg" width="18" height="18" alt=""> **DeepSeek** — `DEEPSEEK_API_KEY` — (experimental)
-- <img src="docs/images/logos/openrouter.svg" width="18" height="18" alt=""> **OpenRouter** — `OPENROUTER_API_KEY`
-- <img src="docs/images/logos/grok.svg" width="18" height="18" alt=""> **Grok (xAI SuperGrok)** — `grok login` credential or `GROK_OAUTH_TOKEN` — (experimental)
+- <img src="images/logos/zai.svg" width="18" height="18" alt=""> **Z.ai (GLM Coding Plan)** — `ZAI_API_KEY` / `ZHIPU_API_KEY`, or an OpenCode `zai-coding-plan` login — (experimental)
+- <img src="images/logos/deepseek.svg" width="18" height="18" alt=""> **DeepSeek** — `DEEPSEEK_API_KEY` — (experimental)
+- <img src="images/logos/openrouter.svg" width="18" height="18" alt=""> **OpenRouter** — `OPENROUTER_API_KEY`
+- <img src="images/logos/grok.svg" width="18" height="18" alt=""> **Grok (xAI SuperGrok)** — `grok login` credential or `GROK_OAUTH_TOKEN` — (experimental)
 
 `(experimental)` marks usage integrations whose live API responses have not been verified against a real subscription yet (verified live: Codex, Claude, Command Code, OpenCode, Antigravity, OpenRouter).
-
-## 👥 Multi-account (codex, kimi, qwen, grok)
-
-If you hold several accounts for the same provider, register each account's credential directory so their usage shows up together.
-
-<details>
-<summary><b>🧭 Managing accounts from the interactive screen</b></summary>
-
-The simplest path is the interactive screen. Pick the **"➕ Add codex account…"** entry under the codex row and a browser login opens right away; when sign-in finishes, oct derives the account name from the account email and registers it (e.g. `hansuho36@...` → `codex:han***o36`, home `~/.codex-hansuho36`) — you only sign in, nothing to type.
-
-Once an account is registered, a **"Manage existing accounts (N)"** row appears under codex. Expand it with Enter to see the masked account names (`codex:han***o36`); pressing Enter again on an account row offers **🔄 Reconnect** (sign in again for fresh tokens) and **❌ Disconnect** (removes it from oct's config only; the stored credential files stay on disk).
-
-</details>
-
-```bash
-oct config                                              # ➕ Add codex account… → type a name → sign in
-oct config --device-auth                                # same screen, forces codex device-auth login
-oct config account add codex work                       # CLI: with just a name, ~/.codex-work is derived
-oct config account add kimi personal ~/.kimi-code-alt   # or specify the home dir explicitly
-oct config account list                                 # show registered accounts
-oct config account remove codex work                    # unregister an account
-```
-
-On SSH or remote hosts where a browser login callback cannot reach the machine, use `oct config --device-auth` for device-code login. Registered accounts appear as their own rows (such as `codex:work`) in the `oct usage` table and can be alert targets.
-
-<details>
-<summary><b>🔐 Codex login method and account rows</b></summary>
-
-When you add a Codex account, oct lets you pick browser login (the default, `codex login`) or device auth (`codex login --device-auth`). On SSH or remote hosts where a browser callback cannot reach the machine, run `oct config --device-auth` to skip that prompt and use `codex login --device-auth`: enter the printed code on another device. The same flag applies to Reconnect, and `oct config account add` is unchanged — its hint names the command matching the method you chose.
-
-Once registered, rows like `codex:work` or `kimi:personal` appear directly under the provider row in the `oct usage` table, and compact/statusline tokens get the alias's initial appended (`XW`, `KP`). Account rows show whenever their base row is shown, and they work as alert targets too — e.g. `oct alert config set-provider-threshold ... --provider codex:work`.
-
-</details>
 
 ## 🍎 Menubar helper (macOS)
 
@@ -271,12 +196,12 @@ oct menubar install-helper # install to ~/.local/bin/OctMenubarApp.app
 
 <table>
   <tr>
-    <td><img src="docs/images/settings-providers.png" alt="Settings — Providers" width="400"></td>
-    <td><img src="docs/images/settings-display.png" alt="Settings — Display" width="400"></td>
+    <td><img src="images/settings-providers.png" alt="Settings — Providers" width="400"></td>
+    <td><img src="images/settings-display.png" alt="Settings — Display" width="400"></td>
   </tr>
   <tr>
-    <td><img src="docs/images/settings-alerts.png" alt="Settings — Alerts" width="400"></td>
-    <td><img src="docs/images/settings-automation.png" alt="Settings — Automation" width="400"></td>
+    <td><img src="images/settings-alerts.png" alt="Settings — Alerts" width="400"></td>
+    <td><img src="images/settings-automation.png" alt="Settings — Automation" width="400"></td>
   </tr>
 </table>
 <p align="center"><sub>Menubar Settings — Providers · Display · Alerts · Automation tabs (sample data)</sub></p>
@@ -284,7 +209,7 @@ oct menubar install-helper # install to ~/.local/bin/OctMenubarApp.app
 <details>
 <summary><b>⚙️ Settings window overview</b></summary>
 
-Settings has Providers (selection and updates), Display (appearance and usage), Alerts (global rules), Automation (session refresh, launch at login, usage analytics), and About (version, update checks, project links) tabs; save edits with the pinned **Save changes** button. Alerts covers only global settings, so use `oct alert config ...` / `oct alert snooze ...` for provider-specific thresholds and snooze. See [docs/menubar-settings.md](docs/menubar-settings.md) for per-tab details.
+Settings has Providers (selection and updates), Display (appearance and usage), Alerts (global rules), Automation (session refresh, launch at login, usage analytics), and About (version, update checks, project links) tabs; save edits with the pinned **Save changes** button. Alerts covers only global settings, so use `oct alert config ...` / `oct alert snooze ...` for provider-specific thresholds and snooze. See [docs/menubar-settings.md](menubar-settings.md) for per-tab details.
 
 </details>
 
@@ -318,22 +243,3 @@ The built-in support matrix is regression-tested in `internal/update/manager_tes
 
 - Primary binary distribution: GitHub Releases + `scripts/install.sh`
 - Local release wrapper: `bash scripts/release-package.sh vX.Y.Z`
-
-## 📄 License
-
-MIT © Suho Han
-
-## 📈 Usage analytics and opt-out
-
-Release builds enable **pseudonymous usage analytics** by default: command names, execution source, version, OS, outcome, and a random installation ID. Prompts, credentials, accounts, arguments, quota data, and file paths are never sent. To opt out, run `oct config set telemetry-enabled false`, or turn off **Share usage analytics** under menubar Settings → Automation → General and press **Save**.
-
-<details>
-<summary><b>🔍 Collected fields, retention, and feedback</b></summary>
-
-Release builds enable usage analytics by default. They send command names, execution source (CLI, menubar, or noninteractive), version, OS, device family, outcome, duration, explicitly selected providers, and a random installation ID. Return visits are counted by installation, so this is **pseudonymous analytics, not complete anonymity**. Prompts, credentials, accounts, arguments and flag values, error text, quota or cost data, and file paths are not sent. Periodic menubar checks and background polling are excluded.
-
-`DO_NOT_TRACK=1` or `OCT_TELEMETRY_ENABLED=false` also disables collection temporarily. Opting out does not delete previously stored records or the local installation ID at `~/.oct/telemetry/installation-id`; deleting that file creates a new ID on the next enabled run. Analytics records are retained for 90 days. IP addresses are not stored in analytics records or used for location inference, though network operators can observe the sending IP in transit.
-
-Menubar **Settings → About → Project → Feedback** sends your text and the receipt time only when you click **Send feedback**. Submissions are not linked to installation IDs or accounts and are retained for 90 days. Feedback is separate from usage analytics opt-out; failed submissions are not retried automatically. Do not include passwords, API keys, or personal information.
-
-</details>

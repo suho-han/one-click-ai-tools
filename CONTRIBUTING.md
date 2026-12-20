@@ -4,7 +4,7 @@ Thanks for your interest in contributing! `AGENTS.md` in the repo root carries t
 
 ## Project overview
 
-`oct` is a single-binary Go CLI distributed through GitHub Releases. See [README.md](README.md) (Korean) or [README.en.md](README.en.md) (English) for what it does.
+`oct` is a single-binary Go CLI distributed through GitHub Releases. See [README.md](README.md) (English) or [README.ko.md](docs/README.ko.md) (Korean) for what it does.
 
 - `main.go` — entrypoint
 - `cmd/` — Cobra commands
