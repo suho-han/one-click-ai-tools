@@ -2,11 +2,24 @@ package update
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 )
+
+func symlinkOrSkip(t *testing.T, oldname, newname string) {
+	t.Helper()
+	if err := os.Symlink(oldname, newname); err != nil {
+		if runtime.GOOS == "windows" && (errors.Is(err, syscall.Errno(1314)) || strings.Contains(strings.ToLower(err.Error()), "privilege")) {
+			t.Skipf("symlink requires Developer Mode or admin: %v", err)
+		}
+		t.Fatalf("Symlink() error = %v", err)
+	}
+}
 
 func commandBase(path string) string {
 	base := filepath.Base(path)
@@ -44,9 +57,7 @@ func TestDetectManagerClaudeNative(t *testing.T) {
 		t.Fatalf("WriteFile() error = %v", err)
 	}
 	linkPath := filepath.Join(binDir, "claude")
-	if err := os.Symlink(target, linkPath); err != nil {
-		t.Fatalf("Symlink() error = %v", err)
-	}
+	symlinkOrSkip(t, target, linkPath)
 
 	binaryLookup = func(name string) (string, error) {
 		if name == "claude" {
@@ -359,9 +370,7 @@ func TestDetectManagerUsesNpmNodeModulesSymlinkOwnership(t *testing.T) {
 		t.Fatalf("WriteFile() error = %v", err)
 	}
 	linkPath := filepath.Join(binDir, "codex")
-	if err := os.Symlink(filepath.Join("..", "lib", "node_modules", "@openai", "codex", "bin", "codex.js"), linkPath); err != nil {
-		t.Fatalf("Symlink() error = %v", err)
-	}
+	symlinkOrSkip(t, filepath.Join("..", "lib", "node_modules", "@openai", "codex", "bin", "codex.js"), linkPath)
 
 	binaryLookup = func(name string) (string, error) {
 		if name == "codex" {
