@@ -178,8 +178,20 @@ try {
     if ($skipAttestation) {
         Write-Note 'Attestation verification skipped (OCT_INSTALL_SKIP_ATTESTATION=1).'
     } elseif (Get-Command gh -ErrorAction SilentlyContinue) {
-        $ghHelp = (& gh attestation --help 2>&1 | Out-String)
-        $ghVerifyOk = ($LASTEXITCODE -eq 0 -and $ghHelp -match '\bverify\b')
+        # Windows PowerShell 5.1 can treat a redirected native stderr line as
+        # terminating under ErrorActionPreference=Stop. Probe with Continue so
+        # an older gh without the attestation command falls through cleanly.
+        $ghVerifyOk = $false
+        $probeErrorAction = $ErrorActionPreference
+        try {
+            $ErrorActionPreference = 'Continue'
+            $ghHelp = (& gh attestation --help 2>&1 | Out-String)
+            $ghVerifyOk = ($LASTEXITCODE -eq 0 -and $ghHelp -match '\bverify\b')
+        } catch {
+            $ghVerifyOk = $false
+        } finally {
+            $ErrorActionPreference = $probeErrorAction
+        }
         if ($ghVerifyOk) {
             Write-Step 'Verifying artifact attestation'
             & gh attestation verify $archivePath -R $repo --digest-alg sha256 2>&1 | Out-Null
