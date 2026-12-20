@@ -4,11 +4,21 @@
 
 ### 🌐 Installation (GitHub Releases)
 
+macOS/Linux:
+
 ```bash
 curl -fsSL https://raw.githubusercontent.com/suho-han/one-click-ai-tools/main/scripts/install.sh | sh
 ```
 
 Installs the matching release binary to `~/.local/bin/oct` after checksum verification. From a terminal it then runs `oct config` → the menubar helper (macOS) → `oct -h`, and adds `~/.local/bin` to your shell rc file once if it is not on PATH.
+
+Windows (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/suho-han/one-click-ai-tools/main/scripts/install.ps1 | iex
+```
+
+Downloads the matching release zip, verifies its SHA256 checksum (and `gh` attestation when available), installs `oct.exe` to `%USERPROFILE%\.local\bin`, adds that directory to your user PATH, and runs `oct config` in an interactive terminal. Override with `OCT_VERSION`, `OCT_INSTALL_DIR`, `OCT_INSTALL_SKIP_PATH=1`, `OCT_INSTALL_RUN_CONFIG=0`, or `OCT_INSTALL_DRY_RUN=1`.
 
 <details>
 <summary><b>🔧 Install options — pinned version · custom path · reinstall</b></summary>

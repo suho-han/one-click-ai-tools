@@ -27,10 +27,16 @@ Use oct on macOS, Linux, or Windows to update AI coding CLIs like Claude Code, C
 
 ## Install with a script
 
-The script installs oct in `~/.local/bin` and updates your shell’s PATH if needed.
+macOS/Linux — installs `oct` in `~/.local/bin` and updates your shell’s PATH if needed:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/suho-han/one-click-ai-tools/main/scripts/install.sh | sh
+```
+
+Windows (PowerShell) — downloads the release zip, verifies it, installs `oct.exe` in `%USERPROFILE%\.local\bin`, and adds it to your user PATH:
+
+```powershell
+irm https://raw.githubusercontent.com/suho-han/one-click-ai-tools/main/scripts/install.ps1 | iex
 ```
 
 ## Quick start
