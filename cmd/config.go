@@ -95,8 +95,31 @@ func splitConfigEntries(values []string) []string {
 func runInteractiveConfig(ctx context.Context, out io.Writer) ([]string, []string, bool, *pendingAccountAction, error) {
 	enabledTools := viper.GetStringSlice("enabled_tools")
 	agentOrder := viper.GetStringSlice("agent_order")
+	// Existing configs with no enabled_tools still mean "all installable
+	// tools"; only a fresh install (no config file yet) starts with none
+	// checked. Preserve the old view for an existing config while giving the
+	// installer's first-run prompt an empty selection.
+	if len(enabledTools) == 0 && existingConfigFile() {
+		orderedTools := update.GetOrderedTools(agentOrder)
+		enabledTools = make([]string, 0, len(orderedTools))
+		for _, tool := range orderedTools {
+			enabledTools = append(enabledTools, tool.BinaryName)
+		}
+	}
 	model := newConfigModel(enabledTools, agentOrder)
 	return runConfigPicker(ctx, out, model, runConfigProgram)
+}
+
+// existingConfigFile reports whether viper points at a config file that is
+// already on disk, distinguishing a fresh install from a legacy config that
+// relies on enabled_tools being unset.
+func existingConfigFile() bool {
+	path := viper.ConfigFileUsed()
+	if path == "" {
+		return false
+	}
+	_, err := os.Stat(path)
+	return err == nil
 }
 
 var runConfigProgram = func(model configModel) (configModel, error) {
@@ -426,6 +449,11 @@ var configCmd = &cobra.Command{
 		oldOrder := viper.GetStringSlice("agent_order")
 		newEnabledTools = appendStandaloneEntries(newEnabledTools, viper.GetStringSlice("enabled_tools"))
 		newEnabledTools = appendStandaloneEntries(newEnabledTools, oldOrder)
+		if len(newEnabledTools) == 0 {
+			// Writing enabled_tools:[] means "every installable tool", so an
+			// empty confirmation must fail instead of silently enabling all.
+			return fmt.Errorf("no provider selected (enabled_tools must include at least one provider)")
+		}
 		newOrder = mergeStandaloneIntoOrder(newOrder, oldOrder)
 		viper.Set("enabled_tools", newEnabledTools)
 		viper.Set("agent_order", newOrder)
