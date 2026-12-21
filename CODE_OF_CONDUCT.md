@@ -58,10 +58,16 @@ representative at an online or offline event.
 
 ## Enforcement
 
-Instances of abusive, harassing, or otherwise unacceptable behavior may be
-reported to the community leaders responsible for enforcement by
-[opening a private GitHub security/contact report](https://github.com/suho-han/one-click-ai-tools/security/advisories/new)
-or contacting the maintainer ([@suho-han](https://github.com/suho-han)) directly.
+To report harassment or other unacceptable behavior, email the maintainer
+[@suho-han](https://github.com/suho-han) privately using the email link on
+[the maintainer’s website](https://www.suhohan.kr/). Use the subject
+`oct Code of Conduct report` to help identify the project.
+
+Describe what happened, when and where it occurred, and any relevant links
+you feel comfortable sharing. Please keep incident details out of public
+issues and pull requests. Remove credentials and unrelated personal
+information from screenshots or logs before sending them.
+
 All complaints will be reviewed and investigated promptly and fairly.
 
 All community leaders are obligated to respect the privacy and security of the
