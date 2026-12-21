@@ -61,7 +61,7 @@ History follows Conventional Commits (examples: `feat(ui): ...`, `fix: ...`, `do
 
 `scripts/next-version.sh` computes the next release tag from commit subjects since the last release tag (baseline = most recently *created* `vX.Y.Z` tag, not the semver-highest one -- this repo's version reset at v0.1.x makes those different). Rule:
 
-- `major == 0` (current state): `feat` bumps PATCH, a `!`/`BREAKING CHANGE` commit bumps MINOR. Nothing pre-1.0 is a stable public API yet, so breaking changes don't get a MAJOR bump.
+- `major == 0` (current state): `feat`, `fix`/`perf`, and `!`/`BREAKING CHANGE` commits all bump PATCH. Nothing pre-1.0 is a stable public API yet; a MINOR bump (e.g. `v0.2.0`) is only cut by passing an explicit version to `scripts/release-package.sh`.
 - `major >= 1`: standard SemVer -- `feat` bumps MINOR, breaking bumps MAJOR, `fix`/`perf` bumps PATCH.
 - If every commit since the baseline is something else (`chore`/`docs`/`style`/`refactor`/`test`/`ci`/`build`/...), the script refuses to suggest a version -- there's nothing release-worthy. This is what makes it safe to run unattended (see below): a docs typo fix doesn't cut a public release.
 
