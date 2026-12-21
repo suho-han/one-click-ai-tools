@@ -9,6 +9,14 @@ Use this guide when you need to:
 - verify helper resolution priority for repo-local builds vs standalone `oct` binaries
 - validate the helper flow over SSH on a remote macOS host
 
+## Usage refresh rate
+
+Updated: 2026-12-18
+
+Settings → Display → Usage display → Refresh rate offers `1m` (default), `5m`, `10m`, `30m`, and `1h`.
+Save updates `menubar_refresh_interval` and reschedules the timer after configuration reload.
+Existing custom durations remain selectable. Session refresh has a separate schedule.
+
 ## Core commands
 
 ```bash

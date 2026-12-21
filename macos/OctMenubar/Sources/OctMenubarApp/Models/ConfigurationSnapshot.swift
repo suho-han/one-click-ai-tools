@@ -438,6 +438,7 @@ struct ConfigurationSnapshot: Codable, Equatable {
 struct ConfigurationUpdatePayload: Codable, Equatable {
     let enabledTools: [String]
     let menubarTitleMode: MenubarTitleMode
+    let menubarRefreshInterval: String
     let telemetryEnabled: Bool
     let sessionRefreshEnabled: Bool
     let sessionRefreshInterval: String
@@ -449,6 +450,7 @@ struct ConfigurationUpdatePayload: Codable, Equatable {
     enum CodingKeys: String, CodingKey {
         case enabledTools = "enabled_tools"
         case menubarTitleMode = "menubar_title_mode"
+        case menubarRefreshInterval = "menubar_refresh_interval"
         case telemetryEnabled = "telemetry_enabled"
         case sessionRefreshEnabled = "session_refresh_enabled"
         case sessionRefreshInterval = "session_refresh_interval"
@@ -462,6 +464,7 @@ struct ConfigurationUpdatePayload: Codable, Equatable {
 struct ConfigurationDraft: Equatable {
     var configFile: String
     var menubarTitleMode: MenubarTitleMode
+    var menubarRefreshInterval: String
     var telemetryEnabled: Bool
     var sessionRefreshEnabled: Bool
     var sessionRefreshInterval: String
@@ -473,6 +476,7 @@ struct ConfigurationDraft: Equatable {
     init(snapshot: ConfigurationSnapshot) {
         configFile = snapshot.configFile
         menubarTitleMode = snapshot.menubarTitleMode
+        menubarRefreshInterval = snapshot.menubarRefreshInterval
         telemetryEnabled = snapshot.telemetryEnabled
         sessionRefreshEnabled = snapshot.sessionRefreshEnabled
         sessionRefreshInterval = snapshot.sessionRefreshInterval
@@ -521,6 +525,7 @@ struct ConfigurationDraft: Equatable {
         ConfigurationUpdatePayload(
             enabledTools: tools.filter(\.enabled).map(\.binaryName),
             menubarTitleMode: menubarTitleMode,
+            menubarRefreshInterval: menubarRefreshInterval,
             telemetryEnabled: telemetryEnabled,
             sessionRefreshEnabled: sessionRefreshEnabled,
             sessionRefreshInterval: sessionRefreshInterval,

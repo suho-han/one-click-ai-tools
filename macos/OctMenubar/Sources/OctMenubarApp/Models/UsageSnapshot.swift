@@ -583,6 +583,9 @@ enum DurationFormatter {
         let totalSeconds = max(Int(interval.rounded()), 1)
         let minutes = totalSeconds / 60
         let seconds = totalSeconds % 60
+        if totalSeconds % 3600 == 0 {
+            return "\(totalSeconds / 3600)h"
+        }
         if minutes > 0 && seconds > 0 {
             return "\(minutes)m\(seconds)s"
         }

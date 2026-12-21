@@ -130,6 +130,8 @@ struct SettingsConfigurationTab: View {
         }
     }
 
+    private static let refreshRates = ["1m", "5m", "10m", "30m", "1h"]
+
     private var displaySection: some View {
         SettingsSectionCard(
             title: "Usage display",
@@ -140,6 +142,22 @@ struct SettingsConfigurationTab: View {
                 Picker("Menu bar display", selection: menubarTitleModeBinding) {
                     ForEach(MenubarTitleMode.allCases) { mode in
                         Text(mode.label).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+
+                Picker("Refresh rate", selection: Binding(
+                    get: { configDraft?.menubarRefreshInterval ?? "1m" },
+                    set: {
+                        configDraft?.menubarRefreshInterval = $0
+                        onDraftChange()
+                    }
+                )) {
+                    ForEach(Self.refreshRates, id: \.self) { rate in
+                        Text(rate).tag(rate)
+                    }
+                    if let rate = configDraft?.menubarRefreshInterval, !Self.refreshRates.contains(rate) {
+                        Text(rate).tag(rate)
                     }
                 }
                 .pickerStyle(.segmented)
