@@ -66,7 +66,9 @@ final class StatusBarController: NSObject, NSApplicationDelegate {
 
     private func configureStatusItem() {
         guard let button = statusItem.button else { return }
-        button.title = UsageSnapshot.placeholder.statusItemTitle
+        button.image = OctStatusIcon.image
+        button.imagePosition = .imageLeading
+        button.title = OctStatusIcon.buttonTitle(for: UsageSnapshot.placeholder.statusItemTitle)
         button.setAccessibilityLabel(UsageSnapshot.placeholder.statusItemAccessibilityLabel)
         button.target = self
         button.action = #selector(togglePopover(_:))
@@ -83,7 +85,7 @@ final class StatusBarController: NSObject, NSApplicationDelegate {
         viewModel.$snapshot
             .receive(on: RunLoop.main)
             .sink { [weak self] snapshot in
-                self?.statusItem.button?.title = snapshot.statusItemTitle
+                self?.statusItem.button?.title = OctStatusIcon.buttonTitle(for: snapshot.statusItemTitle)
                 self?.statusItem.button?.setAccessibilityLabel(snapshot.statusItemAccessibilityLabel)
                 self?.popover.contentSize = PopoverView.preferredSize(for: snapshot.providers.count)
             }
