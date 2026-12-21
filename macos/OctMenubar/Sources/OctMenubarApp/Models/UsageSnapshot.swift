@@ -8,7 +8,7 @@ struct UsageSnapshot: Equatable {
     let summaryLine: String
     let lastRefreshLabel: String
     let nextRefreshLabel: String
-    let autoRefreshLabel: String
+    var autoRefreshLabel: String
     let providers: [ProviderCard]
 
     static let placeholder = UsageSnapshot(
@@ -18,7 +18,7 @@ struct UsageSnapshot: Equatable {
         summaryLine: "Loading usage…",
         lastRefreshLabel: "-",
         nextRefreshLabel: "pending",
-        autoRefreshLabel: "Auto refresh: every 1m",
+        autoRefreshLabel: "1m",
         providers: [
             ProviderCard(name: "codex", status: .loading, metrics: [], message: "Waiting for first refresh"),
             ProviderCard(name: "claude-code", status: .loading, metrics: [], message: "Refresh timer starts after launch"),
@@ -34,7 +34,7 @@ struct UsageSnapshot: Equatable {
             summaryLine: "Refresh failed",
             lastRefreshLabel: "-",
             nextRefreshLabel: "pending",
-            autoRefreshLabel: "Auto refresh: every \(DurationFormatter.label(for: refreshInterval))",
+            autoRefreshLabel: DurationFormatter.label(for: refreshInterval),
             providers: [
                 ProviderCard(name: "oct", status: .error, metrics: [], message: message),
             ]
@@ -375,7 +375,7 @@ extension UsageSnapshot {
             summaryLine: "\(summary.total) providers · \(summary.ok) ok · \(summary.warn) warn · \(summary.error) error",
             lastRefreshLabel: formatter.string(from: refreshDate),
             nextRefreshLabel: formatter.string(from: refreshDate.addingTimeInterval(refreshInterval)),
-            autoRefreshLabel: "Auto refresh: every \(DurationFormatter.label(for: refreshInterval))",
+            autoRefreshLabel: DurationFormatter.label(for: refreshInterval),
             providers: providers
         )
     }

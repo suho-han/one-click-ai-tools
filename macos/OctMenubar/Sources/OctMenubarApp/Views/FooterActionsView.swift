@@ -8,10 +8,6 @@ struct FooterActionsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Actions")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(.secondary)
-
             HStack(spacing: 10) {
                 actionButton(title: isRefreshing ? "Refreshing…" : "Refresh now", systemImage: "arrow.clockwise", emphasized: true, disabled: isRefreshing) {
                     onRefresh()
