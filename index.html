@@ -36,7 +36,7 @@
     .logo{display:flex;align-items:center;gap:10px;font-weight:800;letter-spacing:-.03em;font-size:22px}
     .mark{width:34px;height:34px;border-radius:9px;background:#0b0f1a;display:block}
     .navlinks{display:flex;gap:22px;color:var(--muted);font-size:14px;font-weight:600}
-    .navlinks a:hover{color:var(--text)}
+    .navlinks a:hover,.navlinks a[aria-current]{color:var(--text)}
     header{text-align:center;padding:72px 0 44px}
     .eyebrow{font-family:var(--mono);font-size:12px;letter-spacing:.18em;color:var(--mint);text-transform:uppercase}
     h1{font-size:clamp(44px,7.2vw,84px);line-height:1.04;letter-spacing:-.045em;margin:20px auto 22px;max-width:900px;text-wrap:balance;word-break:keep-all}
@@ -182,6 +182,7 @@
     <nav aria-label="주요 메뉴">
       <a class="logo" href="./" aria-label="oct 홈"><img class="mark" src="assets/logo.svg" alt="" aria-hidden="true">oct</a>
       <div class="navlinks">
+        <a href="./" aria-current="page">소개</a>
         <a href="#features">기능</a>
         <a href="download.html">다운로드</a>
         <a href="https://github.com/suho-han/one-click-ai-tools">GitHub</a>
