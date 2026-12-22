@@ -13,7 +13,7 @@ final class MenubarIconTests: XCTestCase {
     }
 
     private func image(_ cards: [ProviderCard], mode: MenubarTitleMode = .compact, usesColor: Bool = false) -> NSImage {
-        MenubarIcon.image(from: cards, mode: mode, previous: nil, usesColor: usesColor, isDark: false)
+        MenubarIcon.image(from: cards, mode: mode, previous: nil, pinned: nil, usesColor: usesColor, isDark: false)
     }
 
     func testGaugeMetricFallbacks() {
@@ -31,10 +31,58 @@ final class MenubarIconTests: XCTestCase {
     func testShownCardsPerMode() {
         let cards = [card("kimi"), card("codex"), card("claude-code", []), card("copilot", [("quota", 80)])]
         func shown(_ mode: MenubarTitleMode) -> [String] {
-            MenubarIcon.shownCards(from: cards, mode: mode, previous: "codex").map(\.name)
+            MenubarIcon.shownCards(from: cards, mode: mode, previous: "codex", pinned: nil).map(\.name)
         }
         XCTAssertEqual(shown(.compact), ["kimi", "codex", "copilot"])
         XCTAssertEqual(shown(.oct), ["codex"])
+    }
+
+    func testPinnedProvider() {
+        let cards = [card("kimi"), card("codex"), card("claude-code", [])]
+        func shown(_ pinned: String?, _ mode: MenubarTitleMode = .oct) -> [String] {
+            MenubarIcon.shownCards(from: cards, mode: mode, previous: "codex", pinned: pinned).map(\.name)
+        }
+        XCTAssertEqual(shown("kimi"), ["kimi"])
+        XCTAssertEqual(shown("claude-code"), ["claude-code"])
+        XCTAssertEqual(shown("zai"), ["codex"])
+        XCTAssertEqual(shown(""), ["codex"])
+        XCTAssertEqual(shown("claude-code", .compact), ["kimi", "codex"])
+    }
+
+    func testRemainingText() {
+        func text(_ label: String, _ percent: Double?) -> String? {
+            UsageMetric(label: label, value: "-", percent: percent).remainingText
+        }
+        XCTAssertEqual(text("7d", 84.6), "Week 85%")
+        XCTAssertEqual(text("Claude 7d", 25), "Week 25%")
+        XCTAssertEqual(text("quota", 81), "Quota 81%")
+        XCTAssertEqual(text("5h", 10), "5h 10%")
+        XCTAssertNil(text("7d", nil))
+    }
+
+    func testToolOwnsItsUsageCards() {
+        func tool(_ binaryName: String) -> ConfigTool {
+            ConfigTool(name: binaryName, binaryName: binaryName, enabled: true)
+        }
+        let names = ["claude": "claude-code", "agy": "antigravity", "cursor-agent": "cursor", "mmx": "minimax", "codex": "codex"]
+        for (binaryName, cardName) in names {
+            XCTAssertTrue(tool(binaryName).ownsCard(named: cardName), binaryName)
+            // Timed-out fetches carry the binary name.
+            XCTAssertTrue(tool(binaryName).ownsCard(named: binaryName), binaryName)
+        }
+        XCTAssertTrue(tool("codex").ownsCard(named: "codex:second"))
+        XCTAssertFalse(tool("codex").ownsCard(named: "codexfoo"))
+        XCTAssertFalse(tool("claude").ownsCard(named: "codex"))
+    }
+
+    func testTileUsageText() {
+        func metric(_ label: String, _ percent: Double?) -> UsageMetric {
+            UsageMetric(label: label, value: "12 requests", percent: percent)
+        }
+        XCTAssertEqual(metric("7d", 81).windowLabel, "Week")
+        XCTAssertEqual(metric("Gemini 7d", 81).windowLabel, "Gemini 7d")
+        XCTAssertEqual(metric("5h", 92.6).valueText, "93%")
+        XCTAssertEqual(metric("quota", nil).valueText, "12 requests")
     }
 
     func testRowSizeFollowsIconCount() {

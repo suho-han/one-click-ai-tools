@@ -101,6 +101,7 @@ struct SettingsConfigurationTab: View {
             case .providers:
                 SettingsProvidersSection(
                     configDraft: $configDraft,
+                    usageViewModel: usageViewModel,
                     onDraftChange: onDraftChange,
                     toolUpdateStates: toolUpdateStates,
                     isAgentUpdating: isAgentUpdating,

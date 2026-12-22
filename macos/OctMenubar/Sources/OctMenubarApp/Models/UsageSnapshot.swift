@@ -258,6 +258,27 @@ struct UsageMetric: Equatable {
         self.percent = percent
         self.resetsIn = resetsIn
     }
+
+    var isWeekly: Bool {
+        label == "7d" || label.hasSuffix(" 7d")
+    }
+
+    /// Column label in the Settings provider tiles; model names are kept.
+    var windowLabel: String {
+        label == "7d" ? "Week" : label
+    }
+
+    /// The rounded percentage, or the raw value of a count-only bucket.
+    var valueText: String {
+        percent.map { "\(Int($0.rounded()))%" } ?? value
+    }
+
+    /// "Week 85%", or "Quota 81%" for another window; nil without a percentage.
+    var remainingText: String? {
+        guard let percent else { return nil }
+        let window = isWeekly ? "Week" : label.prefix(1).uppercased() + label.dropFirst()
+        return "\(window) \(Int(percent.rounded()))%"
+    }
 }
 
 enum ProviderStatus: String, Decodable, Equatable {

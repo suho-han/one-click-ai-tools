@@ -7,6 +7,8 @@ enum MenubarPreferences {
     static let automaticallyInstallUpdatesKey = "oct.menubar.automaticallyInstallUpdates"
     /// Last provider shown in the menu bar icon (hysteresis across launches).
     static let primaryProviderKey = "oct.menubar.primaryProvider"
+    /// Card name the single icon is pinned to; empty or missing = automatic.
+    static let pinnedProviderKey = "oct.menubar.pinnedProvider"
 }
 
 @main

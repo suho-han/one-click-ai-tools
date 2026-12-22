@@ -5,25 +5,41 @@ import AppKit
 enum MenubarIcon {
     static let spacing: CGFloat = 4
 
-    /// The cards that get an icon: the primary provider for `.oct`, every card
-    /// with usage data for `.compact`.
-    static func shownCards(from cards: [ProviderCard], mode: MenubarTitleMode, previous: String?) -> [ProviderCard] {
+    /// The cards that get an icon: the pinned or else primary provider for
+    /// `.oct`, every card with usage data for `.compact`.
+    static func shownCards(
+        from cards: [ProviderCard],
+        mode: MenubarTitleMode,
+        previous: String?,
+        pinned: String?
+    ) -> [ProviderCard] {
         switch mode {
         case .oct:
+            // A pin holds even without usage data; a card that is gone
+            // (provider disabled) falls back to the automatic pick.
+            if let pinned, !pinned.isEmpty, let card = cards.first(where: { $0.name == pinned }) {
+                return [card]
+            }
             return PrimaryProvider.select(from: cards, previous: previous).map { [$0] } ?? []
         case .compact:
             return cards.filter { !$0.metrics.isEmpty }
         }
     }
 
+    /// The icon of one card, as the menu bar draws it.
+    static func image(for card: ProviderCard, usesColor: Bool, isDark: Bool) -> NSImage {
+        image(from: [card], mode: .oct, previous: nil, pinned: card.name, usesColor: usesColor, isDark: isDark)
+    }
+
     static func image(
         from cards: [ProviderCard],
         mode: MenubarTitleMode,
         previous: String?,
+        pinned: String?,
         usesColor: Bool,
         isDark: Bool
     ) -> NSImage {
-        let icons = shownCards(from: cards, mode: mode, previous: previous).map { card in
+        let icons = shownCards(from: cards, mode: mode, previous: previous, pinned: pinned).map { card in
             OctStatusIcon.providerImage(
                 logo: ProviderLogo.image(for: card.name) ?? glyph(card.compactLabel),
                 color: usesColor ? NSColor(card.accentColor(useProviderAccentColors: true)) : nil,
@@ -54,7 +70,7 @@ enum MenubarIcon {
 
     /// Stands in for the logo of a provider without one. Black like the logo
     /// assets; providerImage tints it.
-    private static func glyph(_ letter: String) -> NSImage {
+    static func glyph(_ letter: String) -> NSImage {
         NSImage(size: NSSize(width: 64, height: 64), flipped: false) { rect in
             let base = NSFont.systemFont(ofSize: 64, weight: .bold)
             let font = base.fontDescriptor.withDesign(.rounded)

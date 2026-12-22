@@ -23,13 +23,30 @@ While the initial configuration loads, a progress indicator appears in the
 center of the Settings window. After loading, the success message fades out
 after five seconds; errors remain visible.
 
+## Providers
+
+Each provider is a tile; clicking it enables or disables the provider (saved with
+**Save changes**). Tile order is the priority. The arrow buttons, update button and
+npm link work on their own without toggling.
+
+An enabled provider also shows the remaining share of every usage window from the
+latest refresh (`Week` is the 7-day window), with the reset time on hover, and
+one group per account when several accounts are configured. Without usage data
+the tile shows the provider's status message.
+
 ## Display
 
 **Menu bar display** offers two choices, each drawn as a preview of the menu bar
 with your current usage (sample data until the first refresh):
 
-- **Most used provider** (default): the logo of the provider whose weekly usage
-  rose most over the last 24 hours. Only providers with a logo take part.
+- **One provider** (default): a single provider's logo. Tiles under the cards
+  choose which one, each provider tile showing its logo, name and remaining
+  quota:
+  - **Most used recently** (default): the provider whose weekly usage rose most
+    over the last 24 hours. Only providers with a logo take part.
+  - A provider tile: always that provider. A provider without a logo shows its
+    initial letter. If its card is gone (the provider was disabled), the
+    automatic choice is shown.
 - **All providers**: one icon per provider with usage data, side by side in card
   order. A provider without a logo shows its initial letter.
 
@@ -37,8 +54,9 @@ The menu bar shows icons only, no text. Each icon is in its provider's color, an
 the octagon outline around it is a gauge of the weekly remaining percentage, or of
 the card's main quota when there is no weekly window (a plain solid frame when
 neither is known). Turning provider accent colors off makes the icons monochrome.
-When there is no provider to show, the default oct icon is used. The change
-applies when saved.
+When there is no provider to show, the default oct icon is used. The display
+choice applies on **Save changes**; the provider choice under **One provider**
+applies immediately.
 
 ## Alerts
 

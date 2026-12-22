@@ -9,7 +9,7 @@ enum MenubarTitleMode: String, Codable, CaseIterable, Identifiable {
     var label: String {
         switch self {
         case .oct:
-            return "Most used provider"
+            return "One provider"
         case .compact:
             // One icon per provider; the raw value predates that.
             return "All providers"
@@ -76,6 +76,30 @@ struct ConfigTool: Codable, Equatable, Identifiable {
         case enabled
         case version
         case canUpdate = "can_update"
+    }
+}
+
+extension ConfigTool {
+    /// The provider name internal/usage reports for this tool.
+    var usageName: String {
+        switch binaryName {
+        case "claude":
+            return "claude-code"
+        case "agy":
+            return "antigravity"
+        case "cursor-agent":
+            return "cursor"
+        case "mmx":
+            return "minimax"
+        default:
+            return binaryName
+        }
+    }
+
+    /// Account rows are "<name>:<account>". A fetch that hits the CLI's
+    /// deadline is labelled with the binary name, so that matches too.
+    func ownsCard(named cardName: String) -> Bool {
+        [usageName, binaryName].contains { cardName == $0 || cardName.hasPrefix($0 + ":") }
     }
 }
 

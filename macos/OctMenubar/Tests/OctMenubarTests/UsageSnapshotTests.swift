@@ -981,6 +981,7 @@ final class UsageSnapshotTests: XCTestCase {
         XCTAssertEqual(draft.menubarTitleMode, .compact)
         XCTAssertEqual(decoded.menubarTitleMode, .compact)
         XCTAssertEqual(MenubarTitleMode.compact.label, "All providers")
+        XCTAssertEqual(MenubarTitleMode.oct.label, "One provider")
     }
 
     func testResolveExecutablePrefersExplicitOverride() throws {

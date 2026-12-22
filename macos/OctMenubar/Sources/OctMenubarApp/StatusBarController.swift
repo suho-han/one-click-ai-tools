@@ -145,11 +145,12 @@ final class StatusBarController: NSObject, NSApplicationDelegate {
         let isDark = button.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         // `previous` is the name just chosen, so `.oct` draws `primary`.
         let current = primary?.name ?? previous
-        let shown = MenubarIcon.shownCards(from: iconSnapshot.providers, mode: mode, previous: current)
+        let pinned = defaults.string(forKey: MenubarPreferences.pinnedProviderKey)
+        let shown = MenubarIcon.shownCards(from: iconSnapshot.providers, mode: mode, previous: current, pinned: pinned)
 
         let usage = shown.compactMap { card -> String? in
             guard let metric = card.gaugeMetric, let remaining = metric.percent else { return nil }
-            let window = metric.label == "7d" || metric.label.hasSuffix(" 7d") ? "weekly" : metric.label
+            let window = metric.isWeekly ? "weekly" : metric.label
             return "\(card.name) \(window) \(Int(remaining.rounded()))% remaining"
         }
         // The compact label already lists every provider; don't read it twice.
@@ -168,6 +169,7 @@ final class StatusBarController: NSObject, NSApplicationDelegate {
             from: iconSnapshot.providers,
             mode: mode,
             previous: current,
+            pinned: pinned,
             usesColor: usesColor,
             isDark: isDark
         )
