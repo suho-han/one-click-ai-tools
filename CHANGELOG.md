@@ -17,6 +17,7 @@ All notable changes to this project will be documented in this file. See [standa
 * **menubar:** open Antigravity's interactive logout/sign-in flow from its **WARN** badge and recheck quota after reconnection without waiting for the auth backoff.
 * **menubar:** offer a restart after a successful oct update ([096be62](https://github.com/suho-han/one-click-ai-tools/commit/096be62))
 * **menubar:** replace the text title modes with two icon-only choices, the most-used provider or all providers side by side, picked in Settings from live rendered previews (`oct` / `compact` values unchanged).
+* **menubar:** add logos and brand colors for Kimi, Qwen, MiniMax, Z.ai, DeepSeek, OpenRouter and Grok.
 * **menubar:** show the most-used provider's logo in its brand color as the menu bar icon, with the outer octagon as a gauge of that provider's remaining weekly quota.
 * **usage:** add `history.activity_24h` to `oct usage --json`, the weekly-window increase over the last 24 hours.
 

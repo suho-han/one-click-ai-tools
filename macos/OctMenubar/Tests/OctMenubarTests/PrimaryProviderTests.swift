@@ -82,7 +82,7 @@ final class PrimaryProviderTests: XCTestCase {
 
     func testNoCandidates() {
         XCTAssertNil(select([]))
-        XCTAssertNil(select([card("kimi", activity: 9)]))
+        XCTAssertNil(select([card("unknown-provider", activity: 9)]))
         XCTAssertNil(select([ProviderCard(name: "codex", status: .loading, metrics: [], message: nil)]))
     }
 

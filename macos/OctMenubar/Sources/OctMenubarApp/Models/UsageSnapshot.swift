@@ -221,6 +221,20 @@ struct ProviderCard: Equatable, Identifiable {
             return Color(red: 0.99, green: 0.66, blue: 0.25)
         case "opencode":
             return Color(red: 0.97, green: 0.44, blue: 0.60)
+        case "kimi":
+            return Color(red: 0.09, green: 0.51, blue: 1.00)
+        case "qwen":
+            // Brand violet; the logo's #082DFF is too dark for dark surfaces
+            // and its lighter shades are DeepSeek's blue.
+            return Color(red: 0.38, green: 0.36, blue: 0.93)
+        case "minimax":
+            // Middle of the logo's pink-to-orange gradient.
+            return Color(red: 0.94, green: 0.23, blue: 0.36)
+        case "deepseek":
+            return Color(red: 0.30, green: 0.42, blue: 1.00)
+        case "zai", "openrouter", "grok":
+            // Black-and-white brands.
+            return Color(red: 0.62, green: 0.65, blue: 0.70)
         default:
             return .accentColor
         }
