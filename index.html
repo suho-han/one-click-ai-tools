@@ -58,9 +58,8 @@
     .menubar .app{font-weight:750}
     .menubar .menu{color:#aeb8c8}
     .menubar .status{margin-left:auto;display:flex;align-items:center;gap:14px;font-family:var(--mono);font-size:11.5px}
-    .menubar .octitem{display:inline-flex;align-items:center;gap:7px;background:rgba(255,255,255,.14);border-radius:6px;padding:3px 8px}
-    .menubar .octitem img{width:17px;height:17px;display:block}
-    .menubar .pct b{font-weight:700}
+    .menubar .octitem{display:inline-flex;align-items:center;gap:5px;background:rgba(255,255,255,.14);border-radius:6px;padding:3px 8px}
+    .menubar .octitem img{width:20px;height:20px;display:block}
     .menubar .clocktxt{font-family:var(--sans);color:#d5dbe6}
     .popover{position:relative;background:#23262c;border:1px solid rgba(255,255,255,.14);border-top:0;border-radius:0 0 20px 20px;padding:26px 28px 22px;box-shadow:0 34px 90px rgba(0,0,0,.55)}
     .popover::before{content:"";position:absolute;top:-7px;right:118px;width:14px;height:14px;background:#23262c;border-left:1px solid rgba(255,255,255,.14);border-top:1px solid rgba(255,255,255,.14);transform:rotate(45deg)}
@@ -142,6 +141,18 @@
     .sched .when b{color:var(--text);font-size:20px}
     .sched .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--mint);margin-right:7px;animation:pulse 1.6s ease-in-out infinite}
     @keyframes pulse{0%,100%{opacity:1;box-shadow:0 0 0 0 rgba(56,225,198,.45)}50%{opacity:.55;box-shadow:0 0 0 6px rgba(56,225,198,0)}}
+    .sec-head{text-align:center;margin-bottom:34px}
+    .sec-head h2{font-size:clamp(30px,4.4vw,46px);letter-spacing:-.04em;line-height:1.12;margin:14px 0 14px;text-wrap:balance;word-break:keep-all}
+    .sec-head p:not(.eyebrow){color:var(--muted);font-size:17px;line-height:1.55;margin:0 auto;max-width:620px;word-break:keep-all}
+    .modes{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+    .modes .card{min-height:0}
+    .modes h3{font-size:22px;letter-spacing:-.03em;margin:22px 0 8px}
+    .strip{height:76px;border:1px solid var(--line);border-radius:14px;background:rgba(28,32,42,.92);display:flex;align-items:center;justify-content:center;gap:10px}
+    .strip img{width:40px;height:40px;display:block}
+    .iconset{display:flex;flex-wrap:wrap;justify-content:center;gap:22px 30px;margin:34px 0 0;padding:0;list-style:none}
+    .iconset li{width:92px;text-align:center;color:var(--muted);font-size:12.5px;font-weight:600}
+    .iconset img{width:56px;height:56px;display:block;margin:0 auto 9px}
+    .icons-note{text-align:center;margin:28px 0 0}
     .terminal{margin-top:14px;background:#05070a;border:1px solid var(--line);border-radius:20px;padding:26px;overflow-x:auto}
     .terminal code{font-family:var(--mono);font-size:14px;line-height:2;white-space:nowrap}
     .terminal .p{color:var(--mint)} .terminal .c{color:#667085}
@@ -153,8 +164,7 @@
       .wrap{width:calc(100% - 32px)} header{padding-top:48px}
       .navlinks a:not(:last-child){display:none}
       .install{flex-direction:column}.install button{width:100%}
-      .cards{grid-template-columns:1fr}.card{min-height:0}.card h2{margin-top:24px}
-      .menubar span:nth-child(n+4){display:none}
+      .cards,.modes{grid-template-columns:1fr}.card{min-height:0}.card h2{margin-top:24px}
     }
     @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}html{scroll-behavior:auto}}
   </style>
@@ -201,12 +211,12 @@
           <span class="apple"></span><span class="app">Finder</span>
           <span class="menu">File</span><span class="menu">Edit</span><span class="menu">View</span><span class="menu">Go</span><span class="menu">Window</span><span class="menu">Help</span>
           <span class="status">
-            <span class="octitem"><img src="assets/logo.svg" alt=""><span class="pct" style="color:#f08a4b">claude <b>66%</b></span><span class="pct" style="color:#4da3ff">codex <b>53%</b></span><span class="pct" style="color:#3ddbb9">copilot <b>80%</b></span></span>
+            <span class="octitem"><img src="assets/menubar-icons/claude-code.png" alt=""><img src="assets/menubar-icons/codex.png" alt=""><img src="assets/menubar-icons/antigravity.png" alt=""><img src="assets/menubar-icons/copilot.png" alt=""></span>
             <span class="clocktxt" data-clock>오후 5:58</span>
           </span>
         </div>
         <div class="popover" aria-hidden="true">
-          <div class="pop-head"><h3>One Click AI Tools<span>v0.1.12</span></h3><p>4 providers / 4 ok / 0 warn / 0 error</p></div>
+          <div class="pop-head"><h3>One Click AI Tools<span>v0.1.12-beta.2</span></h3><p>4 providers / 4 ok / 0 warn / 0 error</p></div>
           <div class="pop-sec">Providers (remaining usage)<span>4</span></div>
           <div class="pop-grid">
             <div class="pcard claude"><div class="pcard-head"><img src="docs/images/logos/claude-code.svg" alt=""><b>claude-code</b><span class="plan">/ max</span><span class="ok">OK</span></div><div class="prow"><span class="lbl">5h</span><span class="track"><i style="--w:66.0%"></i></span><span class="val">66.0%</span><span class="reset">1h 59m</span></div><div class="prow"><span class="lbl">7d</span><span class="track"><i style="--w:42.0%"></i></span><span class="val">42.0%</span><span class="reset">2d 23h</span></div><div class="prow"><span class="lbl">Fable</span><span class="track"><i style="--w:79.0%"></i></span><span class="val">79.0%</span><span class="reset">2d 23h</span></div></div>
@@ -221,6 +231,36 @@
     </header>
 
     <main>
+      <section id="icons" aria-labelledby="icons-title">
+        <div class="sec-head">
+          <p class="eyebrow">Menu bar icons</p>
+          <h2 id="icons-title">테두리가, 남은 한도입니다.</h2>
+          <p>가운데는 프로바이더 로고, 둘레의 팔각형은 이번 주 남은 한도입니다. 숫자를 읽지 않아도 얼마나 남았는지 보입니다.</p>
+        </div>
+        <div class="modes">
+          <article class="card">
+            <div class="strip" aria-hidden="true"><img src="assets/menubar-icons/claude-code.png" alt=""></div>
+            <h3>자주 쓰는 것 하나</h3>
+            <p>최근 24시간 동안 가장 많이 쓴 프로바이더로 아이콘이 알아서 바뀝니다.</p>
+          </article>
+          <article class="card">
+            <div class="strip" aria-hidden="true"><img src="assets/menubar-icons/claude-code.png" alt=""><img src="assets/menubar-icons/codex.png" alt=""><img src="assets/menubar-icons/antigravity.png" alt=""><img src="assets/menubar-icons/copilot.png" alt=""></div>
+            <h3>전부 나란히</h3>
+            <p>사용량이 확인되는 프로바이더를 메뉴바에 한 줄로 모두 표시합니다.</p>
+          </article>
+        </div>
+        <ul class="iconset" aria-label="프로바이더별 메뉴바 아이콘">
+          <li><img src="assets/menubar-icons/claude-code.png" width="56" height="56" alt="" loading="lazy">Claude Code</li>
+          <li><img src="assets/menubar-icons/codex.png" width="56" height="56" alt="" loading="lazy">Codex</li>
+          <li><img src="assets/menubar-icons/antigravity.png" width="56" height="56" alt="" loading="lazy">Antigravity</li>
+          <li><img src="assets/menubar-icons/copilot.png" width="56" height="56" alt="" loading="lazy">Copilot</li>
+          <li><img src="assets/menubar-icons/cursor.png" width="56" height="56" alt="" loading="lazy">Cursor</li>
+          <li><img src="assets/menubar-icons/opencode.png" width="56" height="56" alt="" loading="lazy">OpenCode</li>
+          <li><img src="assets/menubar-icons/commandcode.png" width="56" height="56" alt="" loading="lazy">Command Code</li>
+        </ul>
+        <p class="meta icons-note"><a href="https://github.com/suho-han/one-click-ai-tools/releases/tag/v0.1.12-beta.2">v0.1.12-beta.2</a>부터 / 주간 한도가 없으면 기본 쿼터 기준 / 예시 데이터</p>
+      </section>
+
       <section id="features" aria-label="주요 기능">
         <div class="cards">
           <article class="card">
