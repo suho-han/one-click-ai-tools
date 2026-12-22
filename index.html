@@ -169,12 +169,12 @@
     footer a:hover{color:var(--text)}
     @media(max-width:760px){
       .wrap{width:calc(100% - 32px)} header{padding-top:48px}
-      .navlinks a:not(:last-child){display:none}
       .install{flex-direction:column}.install button{width:100%}
       .oses{gap:22px}.cta{width:100%}
       .cards,.modes{grid-template-columns:1fr}.card{min-height:0}.card h2{margin-top:24px}
     }
     @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}html{scroll-behavior:auto}}
+    @media(max-width:350px){.navlinks{gap:13px}}
   </style>
 </head>
 <body>
