@@ -16,6 +16,7 @@ All notable changes to this project will be documented in this file. See [standa
 * **menubar:** open Terminal for the affected Codex or Claude account when its authentication warning is clicked.
 * **menubar:** open Antigravity's interactive logout/sign-in flow from its **WARN** badge and recheck quota after reconnection without waiting for the auth backoff.
 * **menubar:** offer a restart after a successful oct update ([096be62](https://github.com/suho-han/one-click-ai-tools/commit/096be62))
+* **usage:** add `history.activity_24h` to `oct usage --json`, the weekly-window increase over the last 24 hours.
 
 ### Bug Fixes
 
