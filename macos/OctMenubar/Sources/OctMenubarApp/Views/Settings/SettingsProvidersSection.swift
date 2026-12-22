@@ -88,8 +88,11 @@ struct SettingsProvidersSection: View {
                     .lineLimit(1)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
-                toolVersionChip(tool, state: toolUpdateStates[tool.binaryName])
-                    .togglesTile(toggle)
+                // Without a chip this would leave an empty, unnamed button.
+                if tool.version != nil || toolUpdateStates[tool.binaryName] != nil {
+                    toolVersionChip(tool, state: toolUpdateStates[tool.binaryName])
+                        .togglesTile(toggle)
+                }
 
                 providerUpdateButton(tool)
                     .blocksTileToggle()
