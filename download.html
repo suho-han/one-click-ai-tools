@@ -51,6 +51,14 @@
     .dl:hover{border-color:rgba(56,225,198,.6);background:rgba(56,225,198,.07)}
     .dl .size{color:var(--muted);font-family:var(--mono);font-size:12px;font-weight:500}
     .dl .arrow{color:var(--mint);font-weight:800}
+    .dl.pick{border-color:var(--mint);background:rgba(56,225,198,.12)}
+    .check{text-align:center;margin:22px 0 0;padding:26px;border:1px solid var(--line);border-radius:20px;background:linear-gradient(180deg,var(--panel2),var(--panel))}
+    .check h2{font-size:20px;letter-spacing:-.03em;margin:0 0 16px}
+    .check button{min-height:50px}
+    .check p{color:var(--muted);font-size:14.5px;line-height:1.65;margin:16px 0 0;word-break:keep-all}
+    .check p:empty{display:none}
+    .check p b{color:var(--text)}
+    .check p a{color:var(--mint);font-weight:700}
     .note{color:var(--muted);font-size:13.5px;text-align:center;line-height:1.7;padding:26px 0 70px;word-break:keep-all}
     .note a{color:var(--mint);font-weight:650}
     footer{border-top:1px solid var(--line);padding:26px 0 36px;color:#6f7a8d;font-size:13px;display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap}
@@ -75,7 +83,7 @@
         <code>brew install suho-han/tap/oct</code>
         <button type="button" data-copy aria-live="polite">복사</button>
       </div>
-      <p class="meta">macOS 전용 / 별도 계정 없이 / 기존 CLI 로그인 재사용 / MIT</p>
+      <p class="meta">메뉴바 앱은 macOS 전용 / 별도 계정 없이 / 기존 CLI 로그인 재사용 / MIT</p>
       <p class="ver">최신 릴리스 <b data-version>v0.1.12</b> / OS별 설치파일</p>
     </header>
 
@@ -94,8 +102,8 @@
         <div class="os"><svg viewBox="0 0 24 24" width="34" height="34" fill="#4da3ff" aria-hidden="true"><path d="M3 5.5 10.5 4.4v7.1H3zM12 4.2 21 3v8.5h-9zM3 13.5h7.5v7.1L3 19.5zM12 13.5h9V22l-9-1.2z"/></svg></div>
         <h2>Windows</h2>
         <p>CLI only</p>
-        <a class="dl" data-asset="windows_amd64" href="https://github.com/suho-han/one-click-ai-tools/releases/download/v0.1.12/one-click-ai-tools_windows_amd64.zip">x64<span class="size">5.5 MB</span><span class="arrow">↓</span></a>
-        <a class="dl" data-asset="windows_arm64" href="https://github.com/suho-han/one-click-ai-tools/releases/download/v0.1.12/one-click-ai-tools_windows_arm64.zip">ARM64<span class="size">4.9 MB</span><span class="arrow">↓</span></a>
+        <a class="dl" data-asset="windows_amd64" href="https://github.com/suho-han/one-click-ai-tools/releases/download/v0.1.12/one-click-ai-tools_windows_amd64.zip">64비트 (Intel·AMD)<span class="size">5.5 MB</span><span class="arrow">↓</span></a>
+        <a class="dl" data-asset="windows_arm64" href="https://github.com/suho-han/one-click-ai-tools/releases/download/v0.1.12/one-click-ai-tools_windows_arm64.zip">64비트 ARM (Snapdragon)<span class="size">4.9 MB</span><span class="arrow">↓</span></a>
       </section>
 
       <section class="card" data-os="linux">
@@ -107,6 +115,12 @@
         <a class="dl" data-asset="linux_arm64" href="https://github.com/suho-han/one-click-ai-tools/releases/download/v0.1.12/one-click-ai-tools_linux_arm64.tar.gz">ARM64<span class="size">4.8 MB</span><span class="arrow">↓</span></a>
       </section>
     </main>
+
+    <section class="check" aria-labelledby="check-title">
+      <h2 id="check-title">어떤 파일을 받아야 할지 모르겠다면</h2>
+      <button type="button" data-check>내 컴퓨터 확인</button>
+      <p data-result aria-live="polite"></p>
+    </section>
 
     <p class="note">메뉴바 앱은 macOS 전용이고, CLI는 Windows와 Linux에서도 동작합니다.<br>
       무결성 확인은 <a data-asset="checksums" href="https://github.com/suho-han/one-click-ai-tools/releases/download/v0.1.12/checksums.txt">checksums.txt</a>,
@@ -125,9 +139,43 @@
       setTimeout(() => { e.target.textContent = '복사'; }, 2000);
     });
     // highlight the visitor's OS card
+    // Pure so it can be tested. hints: { architecture, bitness } from
+    // userAgentData (Chromium only), {} elsewhere. Returns the OS card, the
+    // asset to download (null when unknown) and whether the CPU type is certain.
+    function detect(ua, hints, touchPoints) {
+      const mobile = /Android|iPhone|iPad|iPod/.test(ua) || (/Mac/.test(ua) && touchPoints > 1);
+      const os = mobile ? null : /Mac/.test(ua) ? 'mac' : /Windows/.test(ua) ? 'windows' : /Linux/.test(ua) ? 'linux' : null;
+      if (!os) return { os, mobile, asset: null, sure: false };
+      const prefix = os === 'mac' ? 'darwin' : os;
+      const arm = hints.architecture === 'arm' || /aarch64|arm64/i.test(ua);
+      const x86 = hints.architecture === 'x86';
+      const old = hints.bitness ? hints.bitness === '32'
+        : os === 'windows' ? !/Win64|WOW64|x64|arm64/i.test(ua) : os === 'linux' && /i[3-6]86|armv[5-7]/.test(ua);
+      if (old) return { os, mobile, asset: null, sure: true, bits32: true };
+      if (arm || x86) return { os, mobile, asset: `${prefix}_${arm ? 'arm64' : 'amd64'}`, sure: true };
+      // Safari and Firefox hide the CPU type; a Mac could be either.
+      return { os, mobile, asset: os === 'mac' ? null : `${prefix}_amd64`, sure: false };
+    }
     const ua = navigator.userAgent;
-    const os = /Mac/.test(ua) ? 'mac' : /Windows/.test(ua) ? 'windows' : /Linux/.test(ua) ? 'linux' : null;
+    const os = detect(ua, {}, navigator.maxTouchPoints).os;
     if (os) document.querySelector(`[data-os="${os}"]`)?.classList.add('reco');
+    document.querySelector('[data-check]').addEventListener('click', async () => {
+      let hints = {};
+      try { hints = await navigator.userAgentData.getHighEntropyValues(['architecture', 'bitness']); } catch {}
+      const found = detect(ua, hints, navigator.maxTouchPoints);
+      const result = document.querySelector('[data-result]');
+      document.querySelectorAll('.dl.pick').forEach(el => el.classList.remove('pick'));
+      const name = { mac: 'macOS', windows: 'Windows', linux: 'Linux' }[found.os];
+      if (found.mobile) { result.textContent = '휴대폰이나 태블릿에서는 쓸 수 없어요. 설치할 컴퓨터에서 이 페이지를 열어 확인하세요.'; return; }
+      if (!found.os) { result.textContent = '이 브라우저에서는 확인할 수 없어요. 위에서 직접 골라 주세요.'; return; }
+      if (found.bits32) { result.innerHTML = `<b>${name} 32비트</b>로 보여요. oct는 64비트만 지원해요.`; return; }
+      if (!found.asset) { result.innerHTML = '<b>macOS</b>예요. 이 브라우저는 칩 종류를 알려주지 않아요.<br>Apple 메뉴 → 이 Mac에 관하여에서 칩이 M으로 시작하면 Apple Silicon, 아니면 Intel을 받으세요.'; return; }
+      const link = document.querySelector(`.dl[data-asset="${found.asset}"]`);
+      link.classList.add('pick');
+      const label = link.firstChild.textContent.trim();
+      result.innerHTML = `<b>${name} / ${label}</b> 파일을 받으면 돼요. <a href="${link.href}">바로 받기 ↓</a>`
+        + (found.sure ? '' : '<br>이 브라우저는 칩 종류를 정확히 알려주지 않아요. ARM 컴퓨터라면 ARM 파일을 받으세요.');
+    });
     // point download buttons at the latest release
     fetch('https://api.github.com/repos/suho-han/one-click-ai-tools/releases/latest')
       .then(r => r.ok ? r.json() : Promise.reject())
