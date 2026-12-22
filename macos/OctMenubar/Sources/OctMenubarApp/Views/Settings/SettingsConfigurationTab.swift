@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SettingsConfigurationTab: View {
     let selectedTab: SettingsTab
+    let usageViewModel: UsageViewModel
     @AppStorage(MenubarPreferences.useProviderAccentColorsKey) private var useProviderAccentColors = true
     @Binding var configDraft: ConfigurationDraft?
 
@@ -139,12 +140,11 @@ struct SettingsConfigurationTab: View {
             description: "Cards and menu bar always show remaining quota."
         ) {
             VStack(alignment: .leading, spacing: 8) {
-                Picker("Menu bar display", selection: menubarTitleModeBinding) {
-                    ForEach(MenubarTitleMode.allCases) { mode in
-                        Text(mode.label).tag(mode)
-                    }
-                }
-                .pickerStyle(.segmented)
+                MenubarDisplayPicker(
+                    selection: menubarTitleModeBinding,
+                    usageViewModel: usageViewModel,
+                    usesColor: useProviderAccentColors
+                )
 
                 Picker("Refresh rate", selection: Binding(
                     get: { configDraft?.menubarRefreshInterval ?? "1m" },

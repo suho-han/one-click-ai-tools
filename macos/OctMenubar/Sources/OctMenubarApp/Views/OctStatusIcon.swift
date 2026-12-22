@@ -26,10 +26,115 @@ enum OctStatusIcon {
         return image
     }
 
-    /// Menubar title for a snapshot title: the plain "oct" placeholder is
-    /// replaced by the icon itself, while compact usage text is kept beside it.
-    static func buttonTitle(for statusItemTitle: String) -> String {
-        statusItemTitle == "oct" ? "" : statusItemTitle
+    // Provider icon tuning, in viewBox units / color factors.
+    private static let logoWidth: CGFloat = 72
+    private static let trackAlpha: CGFloat = 0.3
+    /// Dark menu bar: lift + scale * c per channel.
+    private static let darkBarLift: CGFloat = 0.2
+    private static let darkBarScale: CGFloat = 0.8
+    /// Light menu bar: scale * c per channel.
+    private static let lightBarScale: CGFloat = 0.7
+
+    /// Provider variant: the provider's logo inside the octagon, whose outline
+    /// gauges the remaining quota percentage (plain frame when unknown). A nil
+    /// color yields a template image that macOS tints.
+    static func providerImage(logo: NSImage, color: NSColor?, remaining: Double?, isDark: Bool) -> NSImage {
+        let tint = color?.usingColorSpace(.sRGB).map { base in
+            func channel(_ value: CGFloat) -> CGFloat {
+                isDark ? darkBarLift + darkBarScale * value : lightBarScale * value
+            }
+            return NSColor(
+                srgbRed: channel(base.redComponent),
+                green: channel(base.greenComponent),
+                blue: channel(base.blueComponent),
+                alpha: 1
+            )
+        }
+        let size = NSSize(width: pointSize, height: pointSize)
+        let image = NSImage(size: size, flipped: true) { rect in
+            drawProvider(in: rect, logo: logo, ink: tint ?? .black, remaining: remaining)
+            return true
+        }
+        image.isTemplate = tint == nil
+        image.accessibilityDescription = "oct"
+        return image
+    }
+
+    private static func drawProvider(in rect: NSRect, logo: NSImage, ink: NSColor, remaining: Double?) {
+        let scale = rect.width / viewBox
+        let transform = AffineTransform(scale: scale)
+        func stroke(_ path: NSBezierPath, _ color: NSColor) {
+            path.lineWidth = outlineWidth * scale
+            path.lineJoinStyle = .round
+            path.transform(using: transform)
+            color.setStroke()
+            path.stroke()
+        }
+
+        if let remaining {
+            stroke(polygon(octagon), ink.withAlphaComponent(trackAlpha))
+            let points = trimmedPath(gaugeLoop, fraction: CGFloat(remaining) / 100)
+            if let first = points.first {
+                let gauge = NSBezierPath()
+                gauge.move(to: first)
+                for point in points.dropFirst() {
+                    gauge.line(to: point)
+                }
+                stroke(gauge, ink)
+            }
+        } else {
+            stroke(polygon(octagon), ink)
+        }
+
+        guard logo.size.width > 0, logo.size.height > 0,
+              let context = NSGraphicsContext.current?.cgContext
+        else { return }
+        let fit = logoWidth * scale / max(logo.size.width, logo.size.height)
+        let width = logo.size.width * fit
+        let height = logo.size.height * fit
+        let logoRect = NSRect(x: rect.midX - width / 2, y: rect.midY - height / 2, width: width, height: height)
+        // Tint inside a transparency layer: the shared cached logo is only
+        // drawn, never modified, and sourceIn cannot touch the outline.
+        context.beginTransparencyLayer(auxiliaryInfo: nil)
+        logo.draw(in: logoRect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        ink.set()
+        logoRect.fill(using: .sourceIn)
+        context.endTransparencyLayer()
+    }
+
+    /// The octagon as a closed clockwise (on screen) loop from top center.
+    static let gaugeLoop: [NSPoint] = {
+        let top = NSPoint(x: 64, y: 13.2)
+        // octagon[6] is the top edge's right end.
+        return [top] + octagon[6...] + octagon[..<6] + [top]
+    }()
+
+    /// The leading part of a polyline covering `fraction` (clamped to 0...1)
+    /// of its length; empty at zero so nothing gets stroked.
+    static func trimmedPath(_ points: [NSPoint], fraction: CGFloat) -> [NSPoint] {
+        guard fraction > 0, let first = points.first else { return [] }
+        if fraction >= 1 { return points }
+        let edges = zip(points, points.dropFirst()).map { start, end in
+            (start: start, end: end, length: hypot(end.x - start.x, end.y - start.y))
+        }
+        var remaining = edges.reduce(0) { $0 + $1.length } * fraction
+        var result = [first]
+        for edge in edges {
+            if remaining >= edge.length {
+                result.append(edge.end)
+                remaining -= edge.length
+                continue
+            }
+            if remaining > 0 {
+                let t = remaining / edge.length
+                result.append(NSPoint(
+                    x: edge.start.x + (edge.end.x - edge.start.x) * t,
+                    y: edge.start.y + (edge.end.y - edge.start.y) * t
+                ))
+            }
+            break
+        }
+        return result
     }
 
     private static let viewBox: CGFloat = 128

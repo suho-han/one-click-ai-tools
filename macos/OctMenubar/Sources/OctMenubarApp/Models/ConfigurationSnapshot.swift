@@ -9,11 +9,10 @@ enum MenubarTitleMode: String, Codable, CaseIterable, Identifiable {
     var label: String {
         switch self {
         case .oct:
-            return "oct"
+            return "Most used provider"
         case .compact:
-            // Shows the compact remaining-usage title, matching the popover
-            // body below it.
-            return "Compact %"
+            // One icon per provider; the raw value predates that.
+            return "All providers"
         }
     }
 

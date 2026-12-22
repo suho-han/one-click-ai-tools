@@ -63,6 +63,9 @@ struct ProviderCard: Equatable, Identifiable {
     let resetCreditsCachedAt: Date?
     let authRequired: Bool
     let canReconnect: Bool
+    /// Percentage points the weekly window rose in the last 24h, nil when the
+    /// CLI reports no history.
+    let activity24h: Double?
     let message: String?
 
     init(
@@ -76,6 +79,7 @@ struct ProviderCard: Equatable, Identifiable {
         resetCreditsCachedAt: Date? = nil,
         authRequired: Bool = false,
         canReconnect: Bool = false,
+        activity24h: Double? = nil,
         message: String?
     ) {
         self.id = name
@@ -89,6 +93,7 @@ struct ProviderCard: Equatable, Identifiable {
         self.resetCreditsCachedAt = resetCreditsCachedAt
         self.authRequired = authRequired
         self.canReconnect = authRequired && canReconnect
+        self.activity24h = activity24h
         self.message = message
     }
 
@@ -145,6 +150,31 @@ struct ProviderCard: Equatable, Identifiable {
         return metrics.first
     }
 
+    /// Remaining share (0...100) of the weekly window, like every
+    /// UsageMetric.percent. Without a plain "7d" bucket (antigravity) the
+    /// "<model> 7d" bucket with the least left counts.
+    var weeklyRemainingPercent: Double? {
+        weeklyMetric?.percent
+    }
+
+    private var weeklyMetric: UsageMetric? {
+        if let weekly = metrics.first(where: { $0.label == "7d" }) {
+            return weekly
+        }
+        return metrics.filter { $0.label.hasSuffix(" 7d") && $0.percent != nil }
+            .min { ($0.percent ?? 0) < ($1.percent ?? 0) }
+    }
+
+    /// The metric behind the menu bar gauge: the weekly window, else the
+    /// compact one (Copilot has only "quota"), so a provider without a weekly
+    /// window does not draw a full frame that reads as 100% left.
+    var gaugeMetric: UsageMetric? {
+        if let weekly = weeklyMetric, weekly.percent != nil {
+            return weekly
+        }
+        return compactMetric?.percent == nil ? nil : compactMetric
+    }
+
     var compactMetricValue: String {
         guard let metric = compactMetric else {
             return "?"
@@ -174,7 +204,9 @@ struct ProviderCard: Equatable, Identifiable {
             return .primary
         }
 
-        switch name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        // Account rows ("codex:second") share their parent's color.
+        let parent = name.prefix { $0 != ":" }
+        switch parent.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
         case "claude-code":
             return Color(red: 0.93, green: 0.56, blue: 0.31)
         case "commandcode":
@@ -290,6 +322,8 @@ struct UsageResponse: Decodable, Equatable {
         let resetCreditDetails: [ResetCreditDetail]
         let resetCreditsCachedAt: String?
         let message: String?
+        /// `history.activity_24h`; nil when missing or malformed.
+        let activity24h: Double?
 
         init(from decoder: Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -312,6 +346,13 @@ struct UsageResponse: Decodable, Equatable {
             resetCreditDetails = try container.decodeIfPresent([ResetCreditDetail].self, forKey: .resetCreditDetails) ?? []
             resetCreditsCachedAt = try container.decodeIfPresent(String.self, forKey: .resetCreditsCachedAt)
             message = try container.decodeIfPresent(String.self, forKey: .message)
+            // Optional extra: a bad value must not fail the response decode.
+            let history = try? container.nestedContainer(keyedBy: HistoryKeys.self, forKey: .history)
+            activity24h = try? history?.decode(Double.self, forKey: .activity24h)
+        }
+
+        enum HistoryKeys: String, CodingKey {
+            case activity24h = "activity_24h"
         }
 
         enum CodingKeys: String, CodingKey {
@@ -329,6 +370,7 @@ struct UsageResponse: Decodable, Equatable {
             case resetCreditDetails = "reset_credit_details"
             case resetCreditsCachedAt = "reset_credits_cached_at"
             case message
+            case history
         }
     }
 
@@ -362,6 +404,7 @@ extension UsageSnapshot {
                 resetCreditsCachedAt: ResetCountdown.parseResetTime(result.resetCreditsCachedAt),
                 authRequired: result.authRequired,
                 canReconnect: result.canReconnect,
+                activity24h: result.activity24h,
                 message: composedMessage(for: result)
             )
         }

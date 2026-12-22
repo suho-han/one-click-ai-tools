@@ -46,14 +46,14 @@ Restart/Later dialog handles it.
 
 ## Expected behavior
 
-The status item title defaults to `oct`. To show compact remaining usage in
-the menu bar instead, run:
+The status item shows icons only. The title mode defaults to `oct`, the icon of
+the most-used provider. To show one icon per provider instead, run:
 
 ```bash
 oct config menubar-title-mode compact
 ```
 
-Use `oct config menubar-title-mode oct` to restore the static title.
+Use `oct config menubar-title-mode oct` to go back to the single icon.
 
 ### 1. Before helper installation
 

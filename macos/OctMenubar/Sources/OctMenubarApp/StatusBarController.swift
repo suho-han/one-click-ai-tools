@@ -11,16 +11,36 @@ final class StatusBarController: NSObject, NSApplicationDelegate {
     // The app's single ConfigurationStore: the popover view model uses it
     // here, and OctMenubarApp hands the same instance to the Settings scene.
     let configurationStore = ConfigurationStore()
-    private lazy var viewModel = UsageViewModel(service: OctCLIService(), configurationStore: configurationStore)
+    // Also shared with the Settings scene, for its live menu bar previews.
+    private(set) lazy var viewModel = UsageViewModel(service: OctCLIService(), configurationStore: configurationStore)
     private var cancellables: Set<AnyCancellable> = []
     private let releaseMonitor = ReleaseUpdateMonitor.shared
     private var updateStatusItem: UpdateStatusItemController?
+    private var iconSnapshot = UsageSnapshot.placeholder
+    private var renderedIcon: IconInputs?
+    private var appearanceObservation: NSKeyValueObservation?
+
+    private struct IconInputs: Equatable {
+        struct Icon: Equatable {
+            let name: String
+            let remaining: Double?
+        }
+
+        let mode: MenubarTitleMode
+        let icons: [Icon]
+        let usesColor: Bool
+        let isDark: Bool
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
         configureStatusItem()
         configurePopover()
         bindSnapshot()
+        observeIconInputs()
+        // The saved title mode decides the first icon; without this it would
+        // stay on the default until the popover or Settings is opened.
+        Task { await configurationStore.reload() }
         suppressAutoShownSettingsWindow()
         signalReadyIfRequested()
         updateStatusItem = UpdateStatusItemController(monitor: releaseMonitor)
@@ -68,7 +88,7 @@ final class StatusBarController: NSObject, NSApplicationDelegate {
         guard let button = statusItem.button else { return }
         button.image = OctStatusIcon.image
         button.imagePosition = .imageLeading
-        button.title = OctStatusIcon.buttonTitle(for: UsageSnapshot.placeholder.statusItemTitle)
+        button.title = ""
         button.setAccessibilityLabel(UsageSnapshot.placeholder.statusItemAccessibilityLabel)
         button.target = self
         button.action = #selector(togglePopover(_:))
@@ -85,11 +105,72 @@ final class StatusBarController: NSObject, NSApplicationDelegate {
         viewModel.$snapshot
             .receive(on: RunLoop.main)
             .sink { [weak self] snapshot in
-                self?.statusItem.button?.title = OctStatusIcon.buttonTitle(for: snapshot.statusItemTitle)
-                self?.statusItem.button?.setAccessibilityLabel(snapshot.statusItemAccessibilityLabel)
+                self?.iconSnapshot = snapshot
+                self?.updateIcon()
                 self?.popover.contentSize = PopoverView.preferredSize(for: snapshot.providers.count)
             }
             .store(in: &cancellables)
+    }
+
+    /// Re-render when the menu bar turns light/dark (it follows the
+    /// wallpaper, so the button's appearance rather than NSApp's), the
+    /// accent color preference changes or the title mode is saved.
+    private func observeIconInputs() {
+        appearanceObservation = statusItem.button?.observe(\.effectiveAppearance) { [weak self] _, _ in
+            Task { @MainActor in self?.updateIcon() }
+        }
+        NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.updateIcon() }
+            .store(in: &cancellables)
+        // @Published emits before the value lands; hop a run loop turn.
+        configurationStore.$snapshot
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.updateIcon() }
+            .store(in: &cancellables)
+    }
+
+    private func updateIcon() {
+        guard let button = statusItem.button else { return }
+        let defaults = UserDefaults.standard
+        let previous = defaults.string(forKey: MenubarPreferences.primaryProviderKey)
+        let primary = PrimaryProvider.select(from: iconSnapshot.providers, previous: previous)
+        // Placeholder and error snapshots keep the stored choice.
+        if let primary, primary.name != previous {
+            defaults.set(primary.name, forKey: MenubarPreferences.primaryProviderKey)
+        }
+
+        let mode = configurationStore.snapshot?.menubarTitleMode ?? .oct
+        let usesColor = defaults.object(forKey: MenubarPreferences.useProviderAccentColorsKey) as? Bool ?? true
+        let isDark = button.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        // `previous` is the name just chosen, so `.oct` draws `primary`.
+        let current = primary?.name ?? previous
+        let shown = MenubarIcon.shownCards(from: iconSnapshot.providers, mode: mode, previous: current)
+
+        let usage = shown.compactMap { card -> String? in
+            guard let metric = card.gaugeMetric, let remaining = metric.percent else { return nil }
+            let window = metric.label == "7d" || metric.label.hasSuffix(" 7d") ? "weekly" : metric.label
+            return "\(card.name) \(window) \(Int(remaining.rounded()))% remaining"
+        }
+        // The compact label already lists every provider; don't read it twice.
+        let summary = mode == .compact && !usage.isEmpty ? "oct usage" : iconSnapshot.statusItemAccessibilityLabel
+        button.setAccessibilityLabel(([summary] + usage).joined(separator: ", "))
+
+        let inputs = IconInputs(
+            mode: mode,
+            icons: shown.map { IconInputs.Icon(name: $0.name, remaining: $0.gaugeMetric?.percent) },
+            usesColor: usesColor,
+            isDark: isDark
+        )
+        guard inputs != renderedIcon else { return }
+        renderedIcon = inputs
+        button.image = MenubarIcon.image(
+            from: iconSnapshot.providers,
+            mode: mode,
+            previous: current,
+            usesColor: usesColor,
+            isDark: isDark
+        )
     }
 
     private func signalReadyIfRequested() {
