@@ -41,7 +41,7 @@ echo "OK: install script syntax and Go build passed"
 # them (the local pre-tag run in release-package.sh has nothing to download).
 verify_darwin_helper_assets() {
   local repo="${GITHUB_REPOSITORY:-suho-han/one-click-ai-tools}"
-  local checksums arch asset expected actual file_output
+  local checksums arch asset expected actual listing file_output
   # tmp_assets must stay global: the EXIT trap fires outside this function,
   # and `set -u` aborts there if it can't see the variable.
   tmp_assets="$(mktemp -d)"
@@ -74,7 +74,8 @@ verify_darwin_helper_assets() {
     fi
     [[ "$actual" == "$expected" ]] || { echo "ERROR: checksum mismatch for $asset"; return 1; }
 
-    tar -tzf "$tmp_assets/$asset" | grep -qx "OctMenubarApp" || {
+    listing="$(tar -tzf "$tmp_assets/$asset")"
+    grep -qx "OctMenubarApp" <<<"$listing" || {
       echo "ERROR: OctMenubarApp missing from $asset"
       return 1
     }
@@ -86,7 +87,7 @@ verify_darwin_helper_assets() {
     # The helper must be a universal binary: the same file rides in both the
     # amd64 and arm64 tarballs (see the darwin-assets workflow job).
     file_output="$(file "$tmp_assets/OctMenubarApp")"
-    echo "$file_output" | grep -q "universal binary with 2 architectures" || {
+    grep -q "universal binary with 2 architectures" <<<"$file_output" || {
       echo "ERROR: OctMenubarApp in $asset is not a universal binary: $file_output"
       return 1
     }
