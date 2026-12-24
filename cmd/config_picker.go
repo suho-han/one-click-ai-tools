@@ -164,11 +164,14 @@ func (m configModel) visibleItems() (from, to int) {
 	return m.offset, to
 }
 
+// newConfigModel builds the interactive picker. An empty enabledTools leaves
+// every tool unchecked: a fresh install has no config yet, so the user should
+// opt into providers instead of inheriting "all tools" as preselected rows.
 func newConfigModel(enabledTools []string, agentOrder []string) configModel {
 	orderedTools := update.GetOrderedTools(agentOrder)
 	items := make([]toolItem, 0, len(orderedTools))
 	for i, t := range orderedTools {
-		enabled := len(enabledTools) == 0
+		enabled := false
 		if len(enabledTools) > 0 {
 			// Split comma-joined entries to match how usage consumes
 			// enabled_tools, so the checkboxes agree with fetched rows.

@@ -3,7 +3,10 @@ package cmd
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"fmt"
+	"io"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -25,6 +28,91 @@ func TestConfigModel_HasControlRowsAtEnd(t *testing.T) {
 	}
 	if !m.items[len(m.items)-1].isConfirmControl {
 		t.Fatalf("expected last item to be confirm control")
+	}
+}
+
+// A fresh config has no enabled_tools yet; the picker must not pre-check
+// every provider (the old "unset means all" behavior made installer runs
+// enable everything before the user chose anything).
+func TestConfigModel_UnsetEnabledToolsStartsUnchecked(t *testing.T) {
+	m := newConfigModel(nil, []string{"codex", "antigravity"})
+	for _, it := range m.items {
+		if isControlItem(it) {
+			continue
+		}
+		if it.check {
+			t.Fatalf("tool %s checked on an unconfigured picker, want unchecked", it.tool.BinaryName)
+		}
+	}
+}
+
+func TestRunInteractiveConfig_FreshStartsUncheckedExistingKeepsAll(t *testing.T) {
+	t.Cleanup(viper.Reset)
+	origProgram := runConfigProgram
+	t.Cleanup(func() { runConfigProgram = origProgram })
+
+	var captured configModel
+	runConfigProgram = func(m configModel) (configModel, error) {
+		captured = m
+		m.cancelled = true
+		return m, nil
+	}
+
+	path := filepath.Join(t.TempDir(), ".oct", "config.yaml")
+	viper.Reset()
+	viper.SetConfigFile(path)
+
+	if _, _, _, _, err := runInteractiveConfig(context.Background(), io.Discard); err != nil {
+		t.Fatalf("fresh runInteractiveConfig: %v", err)
+	}
+	for _, it := range captured.items {
+		if !isControlItem(it) && it.check {
+			t.Fatalf("fresh picker checked %s, want none selected", it.tool.BinaryName)
+		}
+	}
+
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("menubar_title_mode: oct\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	viper.Reset()
+	viper.SetConfigFile(path)
+	if err := viper.ReadInConfig(); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, _, _, _, err := runInteractiveConfig(context.Background(), io.Discard); err != nil {
+		t.Fatalf("existing runInteractiveConfig: %v", err)
+	}
+	for _, it := range captured.items {
+		if !isControlItem(it) && !it.check {
+			t.Fatalf("existing unset enabled_tools unchecked %s, want all checked", it.tool.BinaryName)
+		}
+	}
+}
+
+func TestConfigCmdRejectsEmptySelection(t *testing.T) {
+	t.Cleanup(viper.Reset)
+	viper.Reset()
+	path := filepath.Join(t.TempDir(), ".oct", "config.yaml")
+	viper.SetConfigFile(path)
+
+	origProgram := runConfigProgram
+	t.Cleanup(func() { runConfigProgram = origProgram })
+	runConfigProgram = func(m configModel) (configModel, error) { return m, nil }
+
+	var out bytes.Buffer
+	command := *configCmd
+	command.SetOut(&out)
+	command.SetContext(context.Background())
+	err := configCmd.RunE(&command, nil)
+	if err == nil || !strings.Contains(err.Error(), "at least one provider") {
+		t.Fatalf("error = %v, want empty-selection rejection", err)
+	}
+	if _, statErr := os.Stat(path); !os.IsNotExist(statErr) {
+		t.Fatalf("empty selection wrote %s (stat err = %v)", path, statErr)
 	}
 }
 
