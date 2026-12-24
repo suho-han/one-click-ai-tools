@@ -25,6 +25,12 @@ type configToolStatus struct {
 	Version string `json:"version,omitempty"`
 }
 
+type configAccountSnapshot struct {
+	Provider string `json:"provider"`
+	Name     string `json:"name"`
+	Home     string `json:"home"`
+}
+
 // configScheduleSnapshot reports the platform scheduler's persisted state for
 // one oct-managed task. Interval is empty when the task is disabled or the
 // interval cannot be recovered from the platform (hand-edited schedules,
@@ -36,17 +42,18 @@ type configScheduleSnapshot struct {
 }
 
 type configSnapshot struct {
-	ConfigFile             string                 `json:"config_file"`
-	MenubarTitleMode       string                 `json:"menubar_title_mode"`
-	MenubarRefreshInterval string                 `json:"menubar_refresh_interval"`
-	SessionRefreshEnabled  bool                   `json:"session_refresh_enabled"`
-	SessionRefreshInterval string                 `json:"session_refresh_interval"`
-	SessionRefreshHour     int                    `json:"session_refresh_hour"`
-	TelemetryEnabled       bool                   `json:"telemetry_enabled"`
-	AgentUpdateSchedule    configScheduleSnapshot `json:"agent_update_schedule"`
-	AgentOrder             []string               `json:"agent_order"`
-	Tools                  []configToolStatus     `json:"tools"`
-	Alert                  configAlertSnapshot    `json:"alert"`
+	ConfigFile             string                  `json:"config_file"`
+	MenubarTitleMode       string                  `json:"menubar_title_mode"`
+	MenubarRefreshInterval string                  `json:"menubar_refresh_interval"`
+	SessionRefreshEnabled  bool                    `json:"session_refresh_enabled"`
+	SessionRefreshInterval string                  `json:"session_refresh_interval"`
+	SessionRefreshHour     int                     `json:"session_refresh_hour"`
+	TelemetryEnabled       bool                    `json:"telemetry_enabled"`
+	AgentUpdateSchedule    configScheduleSnapshot  `json:"agent_update_schedule"`
+	AgentOrder             []string                `json:"agent_order"`
+	Tools                  []configToolStatus      `json:"tools"`
+	Alert                  configAlertSnapshot     `json:"alert"`
+	Accounts               []configAccountSnapshot `json:"accounts"`
 }
 
 type configAlertSnapshot struct {
@@ -83,6 +90,13 @@ type configUpdatePayload struct {
 	AgentUpdateSchedule    *configScheduleUpdatePayload `json:"agent_update_schedule"`
 	AgentOrder             []string                     `json:"agent_order"`
 	Alert                  *configAlertUpdatePayload    `json:"alert"`
+	Accounts               *[]configAccountPayload      `json:"accounts"`
+}
+
+type configAccountPayload struct {
+	Provider string `json:"provider"`
+	Name     string `json:"name"`
+	Home     string `json:"home"`
 }
 
 type configAlertUpdatePayload struct {
@@ -196,6 +210,26 @@ func snapshotToolOrder(rawOrder, enabledTools []string) (agentOrder []string, to
 	return order, statuses
 }
 
+// snapshotAccounts lists the account entries the settings UI can edit.
+// Reserved key/env accounts are omitted: those credential fields are never
+// exported through the allowlisted config JSON, and applyConfigAccountsEntries
+// preserves them untouched when the editable list is saved.
+func snapshotAccounts() []configAccountSnapshot {
+	entries := usage.AccountConfigEntries()
+	accounts := make([]configAccountSnapshot, 0, len(entries))
+	for _, entry := range entries {
+		if entry.Key != "" || entry.Env != "" {
+			continue
+		}
+		accounts = append(accounts, configAccountSnapshot{
+			Provider: entry.Provider,
+			Name:     entry.Name,
+			Home:     entry.Home,
+		})
+	}
+	return accounts
+}
+
 func buildConfigSnapshot(configFile string) (configSnapshot, error) {
 	agentUpdateSchedule, err := buildAgentUpdateScheduleSnapshot()
 	if err != nil {
@@ -215,6 +249,7 @@ func buildConfigSnapshot(configFile string) (configSnapshot, error) {
 		AgentOrder:             agentOrder,
 		Tools:                  tools,
 		Alert:                  buildConfigAlertSnapshot(),
+		Accounts:               snapshotAccounts(),
 	}, nil
 }
 
@@ -325,6 +360,13 @@ func applyConfigUpdate(payload configUpdatePayload) error {
 	if err != nil {
 		return err
 	}
+	var accounts []usage.AccountEntry
+	if payload.Accounts != nil {
+		accounts, err = normalizeConfigAccountsUpdate(*payload.Accounts)
+		if err != nil {
+			return err
+		}
+	}
 
 	if shouldSetTools {
 		viper.Set("enabled_tools", normalizedTools)
@@ -351,6 +393,9 @@ func applyConfigUpdate(payload configUpdatePayload) error {
 		viper.Set("session_refresh_hour", hour)
 	}
 	applyConfigAlertUpdate(alert)
+	if payload.Accounts != nil {
+		applyConfigAccountsEntries(accounts)
+	}
 	return applyAgentUpdateScheduleUpdate(payload.AgentUpdateSchedule)
 }
 

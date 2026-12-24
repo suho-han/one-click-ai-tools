@@ -24,6 +24,8 @@ oct config account list                                 # 등록 목록 확인
 oct config account remove codex work                    # 등록 해제
 ```
 
+macOS 메뉴바 **Settings → Providers → Accounts**에서도 계정을 추가·수정(이름/홈)·삭제할 수 있습니다. 변경은 **Save changes**로 저장되며, 이미 저장된 계정의 재연결 버튼은 `oct menubar reconnect <provider>:<name>`으로 Terminal 로그인을 엽니다(`key`/`env` 자격증명 항목은 Settings에 노출되지 않고 보존됩니다).
+
 ## 🔑 대화형 API 키 관리 — `oct config`
 
 API 키 등록은 `commandcode`, `kimi`, `zai`, `deepseek`, `openrouter`, `minimax`, `grok`, `copilot`을 지원합니다. 키는 `~/.oct/config.yaml`의 `provider_api_keys.<provider>`에 저장되고(Copilot은 `github_api_token`), 우선순위는 **oct config → 환경 변수 → 프로바이더 파일/CLI**입니다.

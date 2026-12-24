@@ -37,6 +37,11 @@ struct SettingsConfigurationTab: View {
     /// Updates a single provider in the background (the row-level download
     /// button); the binaryName is the row the user clicked.
     let onUpdateProvider: (String) -> Void
+    /// Opens Terminal to reconnect one saved extra account.
+    let onReconnectAccount: (ConfigAccount) -> Void
+    /// Accounts currently saved on disk; unsaved draft rows wait for Save
+    /// before reconnect can target them through the CLI.
+    let savedAccounts: [ConfigAccount]
     /// The failure alert was dismissed.
     let onDismissFailureReport: () -> Void
     /// Launch-at-login registration for this track's menubar daemon. Nil
@@ -99,18 +104,26 @@ struct SettingsConfigurationTab: View {
         } else {
             switch selectedTab {
             case .providers:
-                SettingsProvidersSection(
-                    configDraft: $configDraft,
-                    usageViewModel: usageViewModel,
-                    onDraftChange: onDraftChange,
-                    toolUpdateStates: toolUpdateStates,
-                    isAgentUpdating: isAgentUpdating,
-                    singleUpdateBinaries: singleUpdateBinaries,
-                    agentUpdateProgress: agentUpdateProgress,
-                    versionChecks: versionChecks,
-                    onRunAgentUpdate: onRunAgentUpdate,
-                    onUpdateProvider: onUpdateProvider
-                )
+                VStack(alignment: .leading, spacing: 12) {
+                    SettingsProvidersSection(
+                        configDraft: $configDraft,
+                        usageViewModel: usageViewModel,
+                        onDraftChange: onDraftChange,
+                        toolUpdateStates: toolUpdateStates,
+                        isAgentUpdating: isAgentUpdating,
+                        singleUpdateBinaries: singleUpdateBinaries,
+                        agentUpdateProgress: agentUpdateProgress,
+                        versionChecks: versionChecks,
+                        onRunAgentUpdate: onRunAgentUpdate,
+                        onUpdateProvider: onUpdateProvider
+                    )
+                    SettingsAccountsSection(
+                        configDraft: $configDraft,
+                        savedAccounts: savedAccounts,
+                        onDraftChange: onDraftChange,
+                        onReconnect: onReconnectAccount
+                    )
+                }
             case .display:
                 appearanceSection
                 displaySection
