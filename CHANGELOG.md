@@ -6,8 +6,13 @@ All notable changes to this project will be documented in this file. See [standa
 
 ## Unreleased
 
+### ⚠ BREAKING CHANGES
+
+* **config:** remove the deprecated `oct config update --json <payload>` input. Use `--payload <json>`, or `--payload -` to read from stdin. `oct config list --json` is unchanged. ([a36b212](https://github.com/suho-han/one-click-ai-tools/commit/a36b212))
+
 ### Features
 
+* **feedback:** add `oct feedback` with redacted, compressed logs ([ff1566b](https://github.com/suho-han/one-click-ai-tools/commit/ff1566b))
 * **config:** manage masked API keys beneath their tool rows, with an alphabetical trailing group for standalone providers and expandable set/test/remove actions. Preserve tool selection and expanded sections across actions; keep per-provider test markers and a persistent, redacted, width-truncated last-test line above picker help. Key changes clear the row verdict; the last-test line remains until a newer test. Credential rows never enter tool selection or ordering.
 
 * **config:** register, replace, remove, list masked API keys and test token providers via `config credential` (`credentials` alias), with optional interactive setup, atomic private config storage, and config → environment → provider-file/CLI precedence.
