@@ -1,3 +1,4 @@
+import Darwin
 import XCTest
 
 @testable import OctMenubarApp
@@ -104,6 +105,39 @@ final class UsageStreamClientTests: XCTestCase {
         let stalled = await waitFor(3) { terminations.count == 1 }
         XCTAssertTrue(stalled, "a helper that never emits must hit the stall watchdog")
         XCTAssertTrue(terminations[0].contains("no output"), terminations[0])
+    }
+
+    func testTeardownKillsHelperThatIgnoresSIGTERM() async throws {
+        // No stdin dependency: closing the pipe must not be what ends it.
+        let stub = try writeExecutableStub("""
+        trap '' TERM
+        echo $$ > "$0-pid"
+        while :; do sleep 1; done
+        """)
+        let pidURL = URL(fileURLWithPath: stub.path + "-pid")
+        let readPID: @Sendable () -> pid_t? = {
+            (try? String(contentsOf: pidURL, encoding: .utf8))
+                .flatMap { pid_t($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        }
+        addTeardownBlock {
+            if let pid = readPID(), pid > 0 { kill(pid, SIGKILL) }
+            try? FileManager.default.removeItem(at: pidURL)
+        }
+        let client = UsageStreamClient(executableURL: stub, stallTimeout: 1)
+        var terminations: [String] = []
+        client.onTermination = { terminations.append($0) }
+        try client.start()
+
+        let started = await waitFor(1) { readPID() != nil }
+        XCTAssertTrue(started, "the stub must record its pid before the watchdog fires")
+        let pid = try XCTUnwrap(readPID())
+
+        let stalled = await waitFor(3) { terminations.count == 1 }
+        XCTAssertTrue(stalled, "a helper that never emits must hit the stall watchdog")
+        XCTAssertEqual(kill(pid, 0), 0, "the stub must survive SIGTERM")
+
+        let killed = await waitFor(6) { kill(pid, 0) != 0 }
+        XCTAssertTrue(killed, "a helper ignoring SIGTERM must be SIGKILLed")
     }
 
     func testStreamStaysAliveWhileIdleBeyondStallTimeout() async throws {

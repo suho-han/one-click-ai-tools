@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 /// Long-lived client for `oct usage --json --watch`. The Go helper emits one
@@ -204,11 +205,24 @@ final class UsageStreamClient {
             process.terminationHandler = nil
             if terminate && process.isRunning {
                 process.terminate()
+                Self.scheduleKill(of: process)
             }
         }
         process = nil
         stdinPipe = nil
         stdoutPipe = nil
         stderrPipe = nil
+    }
+
+    /// SIGKILLs a helper that outlives SIGTERM, so ignored terminations do not
+    /// pile up. Holds the `Process` itself because `self.process` is already
+    /// nil; nonisolated so the work item does not inherit the main actor.
+    private nonisolated static func scheduleKill(of process: Process) {
+        let killWorkItem = DispatchWorkItem {
+            if process.isRunning {
+                kill(process.processIdentifier, SIGKILL)
+            }
+        }
+        DispatchQueue.global().asyncAfter(deadline: .now() + OctCLIService.exitGrace, execute: killWorkItem)
     }
 }
