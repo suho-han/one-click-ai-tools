@@ -304,7 +304,8 @@ func ComputeActivity(samples []HistorySample, provider string, now time.Time) fl
 }
 
 // ComputeTrends returns one trend (or nil) per result, picking the window with
-// the earliest ETA, else the highest burn rate.
+// the earliest ETA, else the highest burn rate. Without a burn trend, recent
+// activity alone yields a trend with no forecast (zero samples).
 func ComputeTrends(samples []HistorySample, results []UsageResult, now time.Time) []*HistoryTrend {
 	out := make([]*HistoryTrend, len(results))
 	for i, r := range results {
@@ -327,8 +328,11 @@ func ComputeTrends(samples []HistorySample, results []UsageResult, now time.Time
 				best = t
 			}
 		}
+		activity := ComputeActivity(samples, r.Provider, now)
 		if best != nil {
-			best.Activity24h = ComputeActivity(samples, r.Provider, now)
+			best.Activity24h = activity
+		} else if activity > 0 {
+			best = &HistoryTrend{Activity24h: activity}
 		}
 		out[i] = best
 	}

@@ -226,6 +226,8 @@ reported reset (`bucket_resets`) is suppressed because the window refills first.
 `oct usage` shows the result as an `ETA` row on each card (`-` when unknown) and
 `--json` adds an optional `history` object per result
 (`{"burn_rate_per_hour":1.8,"eta_at":"...","samples":7}`).
+Without a forecast (fewer than 2 usable samples in 6 h) but with activity in the
+last 24 h, `history` is still present with `burn_rate_per_hour: 0`, `samples: 0`.
 
 Opt out per run with `--no-history` (no recording) or `--no-trend` (no ETA row,
 no `history` field), or globally with `OCT_USAGE_HISTORY=0`.
