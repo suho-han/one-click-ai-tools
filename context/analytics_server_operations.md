@@ -14,14 +14,17 @@ release binaries ──POST /v1/events,/v1/feedback──▶ Cloudflare DNS (A r
                                                       │ reverse_proxy
                                                       ▼
                               oct-analytics.service  127.0.0.1:8843 (ingest)
-                                                     127.0.0.1:8844 (dashboard, NOT routed)
+                                                     127.0.0.1:8844 (dashboard)
+                                                              ▲
+                              Tailscale Serve HTTPS :8444 ────┘ (tailnet only)
 ```
 
 - Host: `gcp-free-ops` (Tailscale alias; Ubuntu 24.04 x86_64), GCP project
   `<gcp-project>`, zone `<gcp-zone>`.
-- Ingest is the only publicly routed listener. The dashboard has no public
-  route (Caddy proxies only to 8843; the catch-all on the collector returns
-  404 for unknown paths); access it over Tailscale SSH.
+- Ingest is the only publicly routed listener. Caddy proxies only to 8843.
+  Tailscale Serve proxies tailnet HTTPS on port 8444 to the dashboard on
+  loopback. The dashboard relies on tailnet access controls and includes a
+  delete-all action for usage statistics. Limit access to operators.
 - Binary: `/usr/local/bin/oct-analytics-server`, runs as system user
   `oct-analytics` under `oct-analytics.service` (systemd hardening enabled).
 - Database: `/var/lib/oct-analytics/analytics.sqlite` (0600, dir 0700).
@@ -43,6 +46,30 @@ release binaries ──POST /v1/events,/v1/feedback──▶ Cloudflare DNS (A r
 
 ## Common operations
 
+Open `https://gcp-free-ops.<tailnet>.ts.net:8444/oct-analytics` from a device
+connected to the tailnet. Use `tailscale serve status` on the host to find the
+exact URL.
+
+The installation table shows the latest observed command-start version and
+operator-assigned tags. Match the full UUID in
+the device's `~/.oct/telemetry/installation-id` before setting a tag. On the
+collector, run the following against `analytics.sqlite` as `oct-analytics`.
+Tags expire with the corresponding installation observation.
+
+```sql
+INSERT INTO installation_tags (distinct_id, tag)
+SELECT distinct_id, '<tag>' FROM installations WHERE distinct_id = '<full-uuid>'
+ON CONFLICT(distinct_id) DO UPDATE SET tag = excluded.tag;
+```
+
+Use **Review usage deletion** to preview the event count for a UTC range.
+Confirming deletes events at or after the start and before the end. The
+collector repairs affected installation observations from surviving events,
+keeps their tags while the installation remains, and leaves submitted
+feedback intact. Earlier events contain the platform and version, so a
+restored installation observation can show unknown device and provider data
+until the next observation.
+
 ```bash
 # Incoming feedback (id, received_at, message; 90-day retention)
 ssh gcp-free-ops "sudo sqlite3 /var/lib/oct-analytics/analytics.sqlite \
@@ -55,7 +82,7 @@ ssh gcp-free-ops "sudo sqlite3 /var/lib/oct-analytics/analytics.sqlite \
   \"SELECT writefile('/tmp/oct-feedback-<id>.zip', data) FROM feedback_attachments WHERE feedback_id = <id>;\"" \
   && scp gcp-free-ops:/tmp/oct-feedback-<id>.zip . && ssh gcp-free-ops "sudo rm /tmp/oct-feedback-<id>.zip"
 
-# Dashboard (tailnet only)
+# Dashboard fallback over SSH
 ssh -N -L 8844:127.0.0.1:8844 gcp-free-ops   # then open http://127.0.0.1:8844/oct-analytics
 
 # Service health / logs

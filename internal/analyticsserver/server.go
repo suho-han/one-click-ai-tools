@@ -128,6 +128,13 @@ func Open(path string) (*Service, error) {
 		  os TEXT NOT NULL,
 		  arch TEXT NOT NULL
 		)`,
+		`CREATE TABLE IF NOT EXISTS installation_tags (
+		  distinct_id TEXT PRIMARY KEY,
+		  tag TEXT NOT NULL
+		)`,
+		`CREATE TRIGGER IF NOT EXISTS delete_installation_tag AFTER DELETE ON installations BEGIN
+		  DELETE FROM installation_tags WHERE distinct_id = OLD.distinct_id;
+		END`,
 		"CREATE INDEX IF NOT EXISTS events_by_installation ON events(distinct_id, event)",
 		`CREATE TABLE IF NOT EXISTS feedback (
 		  id INTEGER PRIMARY KEY,
@@ -192,6 +199,34 @@ func (s *Service) clearRecords() error {
 		return err
 	}
 	if _, err := tx.Exec("DELETE FROM installations"); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// clearRecordsInRange deletes command events in [start, end) and repairs
+// installation observations whose latest source event was in that range.
+func (s *Service) clearRecordsInRange(start, end string) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec("DELETE FROM events WHERE timestamp >= ? AND timestamp < ?", start, end); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM installations WHERE last_seen >= ? AND last_seen < ?
+		AND NOT EXISTS (SELECT 1 FROM events e WHERE e.distinct_id=installations.distinct_id
+		AND e.event='oct_command_started' AND e.schema_version=2)`, start, end); err != nil {
+		return err
+	}
+	// The events table stores the platform but no historic provider or device
+	// snapshots. Clear those fields when the latest observation was deleted.
+	if _, err := tx.Exec(`UPDATE installations SET (last_seen, providers, device_family, os, arch) = (
+		SELECT e.timestamp, '[]', 'Unknown', e.os, e.arch FROM events e
+		WHERE e.distinct_id=installations.distinct_id AND e.event='oct_command_started' AND e.schema_version=2
+		ORDER BY e.timestamp DESC, e.rowid DESC LIMIT 1)
+		WHERE last_seen >= ? AND last_seen < ?`, start, end); err != nil {
 		return err
 	}
 	return tx.Commit()

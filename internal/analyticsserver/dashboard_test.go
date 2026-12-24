@@ -19,7 +19,11 @@ func TestDashboardMetricsAndRetentionWithoutLogin(t *testing.T) {
 		t.Helper()
 		e := sampleEvent("oct_command_started", invocation, when.Format(time.RFC3339))
 		e["distinct_id"] = id
-		e["properties"].(map[string]any)["source"] = source
+		props := e["properties"].(map[string]any)
+		props["source"] = source
+		props["schema_version"] = 2
+		props["providers"] = []string{"codex"}
+		props["device_family"] = "Mac mini"
 		if w := post(t, s.IngestHandler(), payload(t, e)); w.Code != http.StatusAccepted {
 			t.Fatalf("start: %d", w.Code)
 		}
@@ -35,6 +39,9 @@ func TestDashboardMetricsAndRetentionWithoutLogin(t *testing.T) {
 		}
 	}
 	start("11111111-0000-4000-8000-000000000001", prior, installation, "cli")
+	if _, err := s.db.Exec("INSERT INTO installation_tags(distinct_id,tag) VALUES(?,?)", installation, "owner"); err != nil {
+		t.Fatal(err)
+	}
 	start("11111111-0000-4000-8000-000000000002", monday, installation, "menubar")
 	start("11111111-0000-4000-8000-000000000003", monday, otherInstallation, "cli")
 	start("11111111-0000-4000-8000-000000000004", monday, "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "noninteractive")
@@ -84,6 +91,10 @@ func TestDashboardMetricsAndRetentionWithoutLogin(t *testing.T) {
 		!strings.Contains(w.Body.String(), "90 days") || !strings.Contains(w.Body.String(), "oct alert config show") ||
 		w.Header().Get("WWW-Authenticate") != "" {
 		t.Fatalf("dashboard: %d %q", w.Code, w.Body.String())
+	}
+	if !strings.Contains(w.Body.String(), "<td>11111111…1111</td><td>owner</td>") ||
+		!strings.Contains(w.Body.String(), "<td>aaaaaaaa…aaaa</td><td></td>") {
+		t.Fatal("dashboard did not distinguish tagged and untagged installations")
 	}
 }
 
@@ -150,6 +161,9 @@ func TestClearUsageRecordsRequiresConfirmationAndPreservesFeedback(t *testing.T)
 	if _, err := s.db.Exec("INSERT INTO feedback(received_at,message) VALUES(?,?)", now, "independent feedback"); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := s.db.Exec("INSERT INTO installation_tags(distinct_id,tag) VALUES(?,?)", installation, "owner"); err != nil {
+		t.Fatal(err)
+	}
 	handler := s.DashboardHandler()
 	request := func(method, path string, form url.Values) *httptest.ResponseRecorder {
 		t.Helper()
@@ -191,7 +205,7 @@ func TestClearUsageRecordsRequiresConfirmationAndPreservesFeedback(t *testing.T)
 		w.Header().Get("Location") != "/oct-analytics" {
 		t.Fatalf("confirmed deletion: %d %q", w.Code, w.Header().Get("Location"))
 	}
-	for _, table := range []string{"events", "installations"} {
+	for _, table := range []string{"events", "installations", "installation_tags"} {
 		var count int
 		if err := s.db.QueryRow("SELECT COUNT(*) FROM " + table).Scan(&count); err != nil || count != 0 {
 			t.Fatalf("%s not cleared: %d %v", table, count, err)
@@ -211,5 +225,89 @@ func TestClearUsageRecordsRequiresConfirmationAndPreservesFeedback(t *testing.T)
 	}
 	if err := s.db.QueryRow("SELECT COUNT(*) FROM installations").Scan(&installs); err != nil || installs != 1 {
 		t.Fatalf("installation did not reappear: %d %v", installs, err)
+	}
+}
+
+func TestClearUsageRecordsInRange(t *testing.T) {
+	s, _ := newService(t)
+	start := time.Now().UTC().Truncate(time.Minute).Add(-time.Hour)
+	end := start.Add(time.Minute)
+	removed := "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+	outside := "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+	seed := func(kind, id, invocation, version string, timestamp time.Time) {
+		t.Helper()
+		e := sampleEvent(kind, invocation, timestamp.Format(time.RFC3339))
+		e["distinct_id"] = id
+		props := e["properties"].(map[string]any)
+		props["schema_version"] = 2
+		props["version"] = version
+		props["providers"] = []string{"codex"}
+		props["device_family"] = "Mac mini"
+		if w := post(t, s.IngestHandler(), payload(t, e)); w.Code != http.StatusAccepted {
+			t.Fatalf("seed event: %d", w.Code)
+		}
+	}
+	seed("oct_command_started", installation, "11111111-0000-4000-8000-000000000001", "1.0.0", start.Add(-time.Second))
+	seed("oct_command_started", installation, "11111111-0000-4000-8000-000000000002", "2.0.0", start)
+	seed("oct_command_finished", installation, "11111111-0000-4000-8000-000000000002", "2.0.0", end)
+	seed("oct_command_started", removed, "11111111-0000-4000-8000-000000000003", "2.0.0", end.Add(-time.Second))
+	seed("oct_command_started", outside, "11111111-0000-4000-8000-000000000004", "3.0.0", end)
+	if _, err := s.db.Exec("INSERT INTO installation_tags(distinct_id,tag) VALUES(?, 'owner'), (?, 'owner')", installation, removed); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec("INSERT INTO feedback(received_at,message) VALUES(?,?)", start.Format(time.RFC3339), "keep feedback"); err != nil {
+		t.Fatal(err)
+	}
+	handler := s.DashboardHandler()
+	request := func(method, query string, form url.Values) *httptest.ResponseRecorder {
+		t.Helper()
+		r := httptest.NewRequest(method, "/oct-analytics"+query, strings.NewReader(form.Encode()))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		return w
+	}
+	if w := request(http.MethodGet, "", nil); !strings.Contains(w.Body.String(), "<td>11111111…1111</td><td>owner</td><td>2.0.0</td>") {
+		t.Fatal("dashboard did not show the latest version before deletion")
+	}
+	startInput, endInput := start.Format("2006-01-02T15:04"), end.Format(dashboardTimeLayout)
+	params := url.Values{"confirm": {"range"}, "start": {startInput}, "end": {endInput}}
+	if w := request(http.MethodGet, "?"+params.Encode(), nil); w.Code != http.StatusOK ||
+		!strings.Contains(w.Body.String(), "Currently matching 2 command events") ||
+		!strings.Contains(w.Body.String(), endInput+" UTC (end excluded)") {
+		t.Fatalf("range preview: %d %s", w.Code, w.Body.String())
+	}
+	form := url.Values{"confirm": {"DELETE RANGE"}, "start": {startInput}, "end": {endInput}}
+	if w := request(http.MethodPost, "", form); w.Code != http.StatusForbidden {
+		t.Fatalf("missing confirmation token: %d", w.Code)
+	}
+	form.Set("csrf", s.clearCSRF)
+	form.Set("end", startInput)
+	if w := request(http.MethodPost, "", form); w.Code != http.StatusBadRequest {
+		t.Fatalf("invalid range: %d", w.Code)
+	}
+	var events int
+	if err := s.db.QueryRow("SELECT COUNT(*) FROM events").Scan(&events); err != nil || events != 5 {
+		t.Fatalf("records changed before confirmation: %d %v", events, err)
+	}
+	form.Set("end", endInput)
+	if w := request(http.MethodPost, "", form); w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/oct-analytics" {
+		t.Fatalf("confirmed range: %d %s", w.Code, w.Body.String())
+	}
+	var atEnd, tags, feedback int
+	if err := s.db.QueryRow(`SELECT COUNT(*), COUNT(CASE WHEN timestamp=? THEN 1 END),
+		(SELECT COUNT(*) FROM installation_tags), (SELECT COUNT(*) FROM feedback) FROM events`,
+		end.Format(time.RFC3339)).Scan(&events, &atEnd, &tags, &feedback); err != nil || events != 3 || atEnd != 2 || tags != 1 || feedback != 1 {
+		t.Fatalf("unexpected records after range deletion: %d events (%d at end), %d tags, %d feedback, %v", events, atEnd, tags, feedback, err)
+	}
+	data, err := s.statistics()
+	if err != nil || len(data.Installations) != 2 {
+		t.Fatalf("installations after range deletion: %#v, %v", data.Installations, err)
+	}
+	kept, restored := data.Installations[0], data.Installations[1]
+	if kept.Version != "3.0.0" || kept.Device != "Mac mini" || kept.Providers != "codex" ||
+		restored.Version != "1.0.0" || restored.LastSeen != start.Add(-time.Second).Format(time.RFC3339) ||
+		restored.Tag != "owner" || restored.Device != "Unknown" || restored.Providers != "not specified" {
+		t.Fatalf("incorrect surviving installation observations: %#v", data.Installations)
 	}
 }
