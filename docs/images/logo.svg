@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <path d="M114.8 85.0 L85.0 114.8 L43.0 114.8 L13.2 85.0 L13.2 43.0 L43.0 13.2 L85.0 13.2 L114.8 43.0 Z" fill="none" stroke="#38e1c6" stroke-width="5" stroke-linejoin="round"/>
+    <path d="M 41.7 39.7 A 33 33 0 0 1 62.6 31.0" fill="none" stroke="#38e1c6" stroke-width="16"/>
+  <path d="M 31.0 62.6 A 33 33 0 0 1 39.7 41.7" fill="none" stroke="#38e1c6" stroke-width="16"/>
+  <path d="M 39.7 86.3 A 33 33 0 0 1 31.0 65.4" fill="none" stroke="#38e1c6" stroke-width="16"/>
+  <path d="M 62.6 97.0 A 33 33 0 0 1 41.7 88.3" fill="none" stroke="#38e1c6" stroke-width="16"/>
+  <path d="M 86.3 88.3 A 33 33 0 0 1 65.4 97.0" fill="none" stroke="#38e1c6" stroke-width="16"/>
+  <path d="M 97.0 65.4 A 33 33 0 0 1 88.3 86.3" fill="none" stroke="#46536a" stroke-width="16"/>
+  <path d="M 88.3 41.7 A 33 33 0 0 1 97.0 62.6" fill="none" stroke="#46536a" stroke-width="16"/>
+  <path d="M 65.4 31.0 A 33 33 0 0 1 86.3 39.7" fill="none" stroke="#46536a" stroke-width="16"/>
+  <polygon points="64.0,47.0 67.3,60.7 81.0,64.0 67.3,67.3 64.0,81.0 60.7,67.3 47.0,64.0 60.7,60.7" fill="#ffffff"/>
+</svg>

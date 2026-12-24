@@ -73,6 +73,7 @@ type configScheduleUpdatePayload struct {
 }
 
 type configUpdatePayload struct {
+	MenubarRefreshInterval *string                      `json:"menubar_refresh_interval"`
 	EnabledTools           []string                     `json:"enabled_tools"`
 	MenubarTitleMode       string                       `json:"menubar_title_mode"`
 	SessionRefreshEnabled  *bool                        `json:"session_refresh_enabled"`
@@ -301,6 +302,13 @@ func applyConfigUpdate(payload configUpdatePayload) error {
 	if err != nil {
 		return err
 	}
+	var refresh string
+	if payload.MenubarRefreshInterval != nil {
+		refresh = strings.TrimSpace(*payload.MenubarRefreshInterval)
+		if duration, err := time.ParseDuration(refresh); err != nil || duration <= 0 {
+			return fmt.Errorf("menubar_refresh_interval must be a positive duration")
+		}
+	}
 	interval, shouldSetInterval, err := normalizeConfigUpdateInterval(payload.SessionRefreshInterval)
 	if err != nil {
 		return err
@@ -323,6 +331,9 @@ func applyConfigUpdate(payload configUpdatePayload) error {
 	}
 	if shouldSetOrder {
 		viper.Set("agent_order", agentOrder)
+	}
+	if refresh != "" {
+		viper.Set("menubar_refresh_interval", refresh)
 	}
 	if shouldSetTitleMode {
 		viper.Set("menubar_title_mode", titleMode)
@@ -515,7 +526,7 @@ func normalizedMenubarRefreshInterval(raw string) string {
 	if raw == "" {
 		return "1m"
 	}
-	if _, err := time.ParseDuration(raw); err != nil {
+	if duration, err := time.ParseDuration(raw); err != nil || duration <= 0 {
 		return "1m"
 	}
 	return raw

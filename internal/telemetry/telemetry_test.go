@@ -3,6 +3,7 @@ package telemetry
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -262,6 +264,9 @@ func TestInstallationIDRejectsCorruptionAndNonregularFiles(t *testing.T) {
 				}
 			}
 			if err != nil {
+				if runtime.GOOS == "windows" && (errors.Is(err, syscall.Errno(1314)) || strings.Contains(strings.ToLower(err.Error()), "privilege")) {
+					t.Skipf("symlink requires Developer Mode or admin: %v", err)
+				}
 				t.Fatal(err)
 			}
 			if s := Start(context.Background(), testOptions(home, "https://analytics.example.com/v1/events"), testCommand()); s != nil {

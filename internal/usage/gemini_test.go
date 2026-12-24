@@ -168,10 +168,25 @@ func TestParseAntigravityCLIUsage(t *testing.T) {
 	}
 }
 
-// agy reports "disabled" for a window that does not apply (here Gemini 5h
-// after the Gemini weekly limit is exhausted). That row is skipped so no
-// Gemini 5h bucket is emitted; the other rows still parse.
-func TestFetchAntigravityUsageSkipsDisabledWindow(t *testing.T) {
+func TestFetchAntigravityGeminiFiveHourFallback(t *testing.T) {
+	for _, tc := range []struct {
+		name, rows, want string
+	}{
+		{"missing", "Gemini Models Weekly Limit Remaining 0%", "0.0% left"},
+		{"weekly available", "Gemini Models Weekly Limit Remaining 10%", ""},
+		{"reported", "Gemini Models Five Hour Limit Remaining 42%\nGemini Models Weekly Limit Remaining 0%", "42.0% left"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			withMockAntigravityUsageCommand(t, tc.rows, nil)
+			result := FetchAntigravityUsage(t.Context())
+			if got, ok := BucketValue(result, "model:Gemini 5h"); result.Status != "ok" || got != tc.want || ok != (tc.want != "") {
+				t.Fatalf("5h = %q, want %q, buckets = %v", got, tc.want, result.Buckets)
+			}
+		})
+	}
+}
+
+func TestFetchAntigravityUsageShowsDisabledGeminiWindowAsExhausted(t *testing.T) {
 	withMockAntigravityUsageCommand(t, "Gemini Models\tWeekly Limit Remaining\t0%\t2026-12-13T01:02:53Z\n"+
 		"Gemini Models\tFive Hour Limit Remaining\tdisabled\t\n"+
 		"Claude and GPT models\tWeekly Limit Remaining\t50%\t2026-12-14T10:10:22Z\n"+
@@ -181,10 +196,11 @@ func TestFetchAntigravityUsageSkipsDisabledWindow(t *testing.T) {
 	if result.Status != "ok" {
 		t.Fatalf("status = %q, want ok (%s)", result.Status, result.Message)
 	}
-	if _, ok := result.Buckets["model:Gemini 5h"]; ok {
-		t.Fatalf("disabled Gemini 5h window must stay hidden, buckets = %v", result.Buckets)
+	if _, ok := result.BucketResets["model:Gemini 5h"]; ok {
+		t.Fatal("inferred 5h window must have no reset time")
 	}
 	want := map[string]string{
+		"model:Gemini 5h":     "100.0",
 		"model:Gemini 7d":     "100.0",
 		"model:Claude/GPT 7d": "50.0",
 		"model:Claude/GPT 5h": "0.0",

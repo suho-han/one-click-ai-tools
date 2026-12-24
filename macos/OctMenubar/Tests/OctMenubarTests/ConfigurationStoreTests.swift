@@ -3,6 +3,21 @@ import XCTest
 
 @MainActor
 final class ConfigurationStoreTests: XCTestCase {
+    func testMenubarRefreshRateSaveAndRevert() throws {
+        let store = ConfigurationStore(snapshot: Self.sampleSnapshot)
+        store.draft = ConfigurationDraft(snapshot: Self.sampleSnapshot)
+        for rate in ["1m", "5m", "10m", "30m", "1h", "90s"] {
+            store.draft?.menubarRefreshInterval = rate
+            XCTAssertEqual(store.hasUnsavedChanges, rate != "1m")
+            let data = try JSONEncoder().encode(store.draft?.updatePayload())
+            let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            XCTAssertEqual(json["menubar_refresh_interval"] as? String, rate)
+        }
+        XCTAssertEqual(DurationFormatter.label(for: 3600), "1h")
+        store.revertDraft()
+        XCTAssertEqual(store.draft?.menubarRefreshInterval, "1m")
+    }
+
     func testHasUnsavedChangesTracksDraftAgainstSnapshot() {
         let store = ConfigurationStore(snapshot: Self.sampleSnapshot)
         XCTAssertFalse(store.hasUnsavedChanges, "A store without a draft must not report unsaved changes.")

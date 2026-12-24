@@ -9,6 +9,14 @@ Use this guide when you need to:
 - verify helper resolution priority for repo-local builds vs standalone `oct` binaries
 - validate the helper flow over SSH on a remote macOS host
 
+## Usage refresh rate
+
+Updated: 2026-12-18
+
+Settings → Display → Usage display → Refresh rate offers `1m` (default), `5m`, `10m`, `30m`, and `1h`.
+Save updates `menubar_refresh_interval` and reschedules the timer after configuration reload.
+Existing custom durations remain selectable. Session refresh has a separate schedule.
+
 ## Core commands
 
 ```bash
@@ -38,14 +46,14 @@ Restart/Later dialog handles it.
 
 ## Expected behavior
 
-The status item title defaults to `oct`. To show compact remaining usage in
-the menu bar instead, run:
+The status item shows icons only. The title mode defaults to `oct`, the icon of
+the most-used provider. To show one icon per provider instead, run:
 
 ```bash
 oct config menubar-title-mode compact
 ```
 
-Use `oct config menubar-title-mode oct` to restore the static title.
+Use `oct config menubar-title-mode oct` to go back to the single icon.
 
 ### 1. Before helper installation
 

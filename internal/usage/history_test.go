@@ -141,3 +141,91 @@ func TestComputeBurn(t *testing.T) {
 		})
 	}
 }
+
+func windowSample(ts time.Time, provider, window string, used float64) HistorySample {
+	return HistorySample{TS: ts.Format(time.RFC3339), Provider: provider, Window: window, Unit: "percent", Used: used, Limit: 100}
+}
+
+// series spaces readings one hour apart, ending at t0.
+func series(provider, window string, used ...float64) []HistorySample {
+	out := make([]HistorySample, len(used))
+	for i, u := range used {
+		out[i] = windowSample(t0.Add(-time.Duration(len(used)-1-i)*time.Hour), provider, window, u)
+	}
+	return out
+}
+
+func TestComputeActivity(t *testing.T) {
+	join := func(groups ...[]HistorySample) []HistorySample {
+		var out []HistorySample
+		for _, g := range groups {
+			out = append(out, g...)
+		}
+		return out
+	}
+	tests := []struct {
+		name    string
+		samples []HistorySample
+		want    float64
+	}{
+		{"no samples", nil, 0},
+		{"rise", series("codex", "7d", 10, 12.5, 17.3), 7.3},
+		{"reset then rise", series("codex", "7d", 70, 80, 5, 15), 20},
+		{"jitter keeps peak", series("codex", "7d", 50, 49.9, 50), 0},
+		{"rise after jitter counts from peak", series("codex", "7d", 50, 49, 51), 1},
+		{"unsorted input", []HistorySample{
+			windowSample(t0, "codex", "7d", 30),
+			windowSample(t0.Add(-time.Hour), "codex", "7d", 10),
+		}, 20},
+		{"24h boundary inclusive, older and future ignored", []HistorySample{
+			windowSample(t0.Add(-25*time.Hour), "codex", "7d", 1),
+			windowSample(t0.Add(-24*time.Hour), "codex", "7d", 40),
+			windowSample(t0, "codex", "7d", 45),
+			windowSample(t0.Add(time.Hour), "codex", "7d", 90),
+		}, 5},
+		{"7d preferred", join(
+			series("codex", "7d", 10, 12),
+			series("codex", "5h", 0, 50),
+			series("codex", "", 0, 60),
+			series("codex", "7d:Fable", 0, 70),
+		), 2},
+		{"flat 7d still preferred", join(series("codex", "7d", 10, 10), series("codex", "5h", 0, 50)), 0},
+		{"suffix fallback takes max", join(
+			series("codex", "model:Gemini 7d", 10, 13),
+			series("codex", "model:Claude 7d", 10, 18),
+			series("codex", "model:Gemini 5h", 0, 50),
+			series("codex", "", 0, 60),
+		), 8},
+		{"any named window fallback", join(
+			series("codex", "5h", 0, 4),
+			series("codex", "1m", 0, 9),
+			series("codex", "", 0, 60),
+		), 9},
+		{"empty window never used", series("codex", "", 0, 60), 0},
+		{"other providers ignored", join(
+			series("codex", "7d", 10, 11),
+			series("claude-code", "7d", 0, 90),
+		), 1},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := ComputeActivity(tc.samples, "codex", t0); got != tc.want {
+				t.Fatalf("ComputeActivity = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestComputeTrendsActivity(t *testing.T) {
+	samples := append(series("codex", "7d", 10, 14), windowSample(t0, "claude-code", "7d", 5))
+	got := ComputeTrends(samples, []UsageResult{
+		{Provider: "codex", Buckets: map[string]string{"7d": "14"}},
+		{Provider: "claude-code", Buckets: map[string]string{"7d": "5"}},
+	}, t0)
+	if got[0] == nil || got[0].Activity24h != 4 {
+		t.Fatalf("codex trend = %+v, want activity 4", got[0])
+	}
+	if got[1] != nil {
+		t.Fatalf("claude-code trend = %+v, want nil", got[1])
+	}
+}

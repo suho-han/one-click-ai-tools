@@ -552,3 +552,29 @@ func TestBuildConfigAlertSnapshot_NormalizesZeroScalarsToEffectiveDefaults(t *te
 		t.Fatalf("CooldownMinutes = %v, want 360", got.CooldownMinutes)
 	}
 }
+
+func TestConfigUpdateMenubarRefreshInterval(t *testing.T) {
+	viper.Reset()
+	t.Cleanup(viper.Reset)
+	viper.Set("menubar_refresh_interval", "90s")
+	if err := applyConfigUpdate(configUpdatePayload{}); err != nil || viper.GetString("menubar_refresh_interval") != "90s" {
+		t.Fatalf("omitted interval changed config: %v", err)
+	}
+	for _, rate := range []string{"1m", "5m", "10m", "30m", "1h", "90s", "", "0s", "-1m", "invalid"} {
+		payload, err := parseConfigUpdatePayload(`{"menubar_refresh_interval":"` + rate + `"}`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = applyConfigUpdate(payload)
+		switch rate {
+		case "", "0s", "-1m", "invalid":
+			if err == nil || viper.GetString("menubar_refresh_interval") != "90s" {
+				t.Errorf("invalid interval %q should fail without mutation", rate)
+			}
+		default:
+			if err != nil || viper.GetString("menubar_refresh_interval") != rate {
+				t.Errorf("saving %q: %v", rate, err)
+			}
+		}
+	}
+}

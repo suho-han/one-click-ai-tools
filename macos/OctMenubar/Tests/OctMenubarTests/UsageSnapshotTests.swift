@@ -68,7 +68,7 @@ final class UsageSnapshotTests: XCTestCase {
         XCTAssertEqual(snapshot.summaryLine, "2 providers · 1 ok · 1 warn · 0 error")
         XCTAssertEqual(snapshot.lastRefreshLabel, "02:12:44")
         XCTAssertEqual(snapshot.nextRefreshLabel, "02:13:44")
-        XCTAssertEqual(snapshot.autoRefreshLabel, "Auto refresh: every 1m")
+        XCTAssertEqual(snapshot.autoRefreshLabel, "1m")
         XCTAssertEqual(snapshot.providers.count, 2)
         XCTAssertEqual(snapshot.providers[0], ProviderCard(name: "codex", status: .ok, metrics: [.init(label: "5h", value: "37.0%", percent: 37.0), .init(label: "7d", value: "65.0%", percent: 65.0)], message: "Usage extracted from local Codex session logs"))
         XCTAssertEqual(snapshot.providers[1], ProviderCard(name: "opencode", status: .warn, metrics: [], message: "No data: No local OpenCode session logs found"))
@@ -980,7 +980,8 @@ final class UsageSnapshotTests: XCTestCase {
 
         XCTAssertEqual(draft.menubarTitleMode, .compact)
         XCTAssertEqual(decoded.menubarTitleMode, .compact)
-        XCTAssertEqual(MenubarTitleMode.compact.label, "Compact %")
+        XCTAssertEqual(MenubarTitleMode.compact.label, "All providers")
+        XCTAssertEqual(MenubarTitleMode.oct.label, "One provider")
     }
 
     func testResolveExecutablePrefersExplicitOverride() throws {
@@ -1083,11 +1084,13 @@ final class UsageSnapshotTests: XCTestCase {
     func testPopoverPreferredSizeCapsHeightForScrollableContent() {
         let compact = PopoverView.preferredSize(for: 2)
         XCTAssertEqual(compact.width, 640)
-        XCTAssertLessThan(compact.height, 620)
+        let fiveProviders = PopoverView.preferredSize(for: 5)
+        XCTAssertLessThan(compact.height, fiveProviders.height)
+        XCTAssertEqual(fiveProviders.height, 640)
 
         let crowded = PopoverView.preferredSize(for: 12)
         XCTAssertEqual(crowded.width, 640)
-        XCTAssertEqual(crowded.height, 620)
+        XCTAssertEqual(crowded.height, fiveProviders.height)
     }
 
     func testSettingsActionUsesSwiftUISettingsLink() throws {
@@ -1144,7 +1147,7 @@ final class UsageSnapshotTests: XCTestCase {
         }
     }
 
-    func testRefreshMetadataRendersBelowProviderSection() throws {
+    func testRefreshMetadataInHeader() throws {
         let testFile = URL(fileURLWithPath: #filePath)
         let packageRoot = testFile
             .deletingLastPathComponent()
@@ -1155,16 +1158,12 @@ final class UsageSnapshotTests: XCTestCase {
         let headerSource = try String(contentsOf: headerPath, encoding: .utf8)
         let popoverSource = try String(contentsOf: popoverPath, encoding: .utf8)
 
-        XCTAssertFalse(headerSource.contains("Last refresh"), "Header should not own refresh metadata")
-        XCTAssertTrue(popoverSource.contains("refreshMetadataSection"), "Popover should render refresh metadata below provider usage")
-        XCTAssertLessThan(
-            popoverSource.range(of: "providerSection")!.lowerBound,
-            popoverSource.range(of: "refreshMetadataSection")!.lowerBound
-        )
-        XCTAssertLessThan(
-            popoverSource.range(of: "refreshMetadataSection")!.lowerBound,
-            popoverSource.range(of: "FooterActionsView")!.lowerBound
-        )
+        XCTAssertTrue(headerSource.contains("lastRefreshLabel"))
+        XCTAssertFalse(popoverSource.contains("lastRefreshLabel"))
+        XCTAssertFalse(headerSource.contains("nextRefreshLabel"))
+        XCTAssertFalse(popoverSource.contains("nextRefreshLabel"))
+        XCTAssertTrue(headerSource.contains("autoRefreshLabel"))
+        XCTAssertFalse(popoverSource.contains("autoRefreshLabel"))
     }
 
     func testPlaceholderSnapshotFlagsInitialLoadingState() {
@@ -1178,7 +1177,7 @@ final class UsageSnapshotTests: XCTestCase {
             summaryLine: "ok",
             lastRefreshLabel: "just now",
             nextRefreshLabel: "in 1m",
-            autoRefreshLabel: "Auto refresh: every 1m",
+            autoRefreshLabel: "1m",
             providers: [
                 ProviderCard(name: "codex", status: .ok, metrics: [], message: nil),
             ],

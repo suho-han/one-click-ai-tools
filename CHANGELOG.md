@@ -6,8 +6,13 @@ All notable changes to this project will be documented in this file. See [standa
 
 ## Unreleased
 
+### ⚠ BREAKING CHANGES
+
+* **config:** remove the deprecated `oct config update --json <payload>` input. Use `--payload <json>`, or `--payload -` to read from stdin. `oct config list --json` is unchanged. ([a36b212](https://github.com/suho-han/one-click-ai-tools/commit/a36b212))
+
 ### Features
 
+* **feedback:** add `oct feedback` with redacted, compressed logs ([ff1566b](https://github.com/suho-han/one-click-ai-tools/commit/ff1566b))
 * **config:** manage masked API keys beneath their tool rows, with an alphabetical trailing group for standalone providers and expandable set/test/remove actions. Preserve tool selection and expanded sections across actions; keep per-provider test markers and a persistent, redacted, width-truncated last-test line above picker help. Key changes clear the row verdict; the last-test line remains until a newer test. Credential rows never enter tool selection or ordering.
 
 * **config:** register, replace, remove, list masked API keys and test token providers via `config credential` (`credentials` alias), with optional interactive setup, atomic private config storage, and config → environment → provider-file/CLI precedence.
@@ -16,6 +21,12 @@ All notable changes to this project will be documented in this file. See [standa
 * **menubar:** open Terminal for the affected Codex or Claude account when its authentication warning is clicked.
 * **menubar:** open Antigravity's interactive logout/sign-in flow from its **WARN** badge and recheck quota after reconnection without waiting for the auth backoff.
 * **menubar:** offer a restart after a successful oct update ([096be62](https://github.com/suho-han/one-click-ai-tools/commit/096be62))
+* **menubar:** replace the text title modes with two icon-only choices, the most-used provider or all providers side by side, picked in Settings from live rendered previews (`oct` / `compact` values unchanged).
+* **menubar:** replace the provider checkboxes in Settings with selectable tiles that show every remaining usage window, including per-account rows.
+* **menubar:** add logos and brand colors for Kimi, Qwen, MiniMax, Z.ai, DeepSeek, OpenRouter and Grok.
+* **menubar:** describe each menu bar display choice in Settings and let the single icon stay on a chosen provider instead of following the most used one.
+* **menubar:** show the most-used provider's logo in its brand color as the menu bar icon, with the outer octagon as a gauge of that provider's remaining weekly quota.
+* **usage:** add `history.activity_24h` to `oct usage --json`, the weekly-window increase over the last 24 hours.
 
 ### Bug Fixes
 

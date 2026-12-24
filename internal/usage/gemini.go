@@ -89,6 +89,11 @@ func describeAntigravityCredential() CredentialStatus {
 func FetchAntigravityUsage(ctx context.Context) UsageResult {
 	result := withPlanDetection(ctx, baseAntigravityUsageResult(), detectAntigravityPlan)
 	if cliResult, ok := fetchAntigravityCLIUsage(ctx, result); ok {
+		// agy may disable or omit Gemini 5h once the weekly quota is spent.
+		// Buckets store percent used. Keep the raw cache and reset times intact.
+		if _, reported := cliResult.Buckets["model:Gemini 5h"]; !reported && cliResult.Buckets["model:Gemini 7d"] == "100.0" {
+			cliResult.Buckets["model:Gemini 5h"] = "100.0"
+		}
 		return cliResult
 	}
 	return result
