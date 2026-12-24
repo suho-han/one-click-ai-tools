@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 )
@@ -107,13 +108,46 @@ var noChangePatterns = map[Manager][]string{
 	Pnpm:               {"already up to date"},
 	Yarn:               {"already up to date"},
 	Brew:               {"already installed", "up-to-date"},
-	ClaudeNative:       {"already up to date", "already on the latest version", "latest version"},
-	OpenCodeNative:     {"already up to date", "already on the latest version", "latest version"},
-	CopilotNative:      {"already up to date", "already on the latest version", "latest version"},
-	CursorAgent:        {"already up to date", "already on the latest version", "latest version"},
-	AntigravityUpdater: {"already up to date", "already on the latest version", "latest version", "no update available"},
+	ClaudeNative:       {"already up to date", "already on the latest version"},
+	OpenCodeNative:     {"already up to date", "already on the latest version"},
+	CopilotNative:      {"already up to date", "already on the latest version"},
+	CursorAgent:        {"already up to date", "already on the latest version"},
+	AntigravityUpdater: {"already up to date", "already on the latest version", "no update available"},
 	Cargo:              {"is already installed", "use --force to override"},
 	Pip:                {"requirement already satisfied"},
+}
+
+// failedExitNoChangePhrases lists what may turn a non-zero exit into "already
+// up to date": only an explicit "nothing to do" statement. npm, pnpm, yarn and
+// pip have none; pip, for one, prints "requirement already satisfied" for
+// dependencies of an install that goes on to fail.
+var failedExitNoChangePhrases = map[Manager][]string{
+	Brew:               {"already installed", "already up-to-date"},
+	Cargo:              {"is already installed"},
+	ClaudeNative:       {"already up to date", "already on the latest version"},
+	OpenCodeNative:     {"already up to date", "already on the latest version"},
+	CopilotNative:      {"already up to date", "already on the latest version"},
+	CursorAgent:        {"already up to date", "already on the latest version"},
+	AntigravityUpdater: {"already up to date", "already on the latest version", "no update available"},
+}
+
+// failureReport matches output that says something went wrong.
+var failureReport = regexp.MustCompile(`(?im)^[^a-z0-9\n]*(error\b|fatal\b|npm err)|\berror:|\b(failed|failure|unable|cannot|can't|could not|couldn't)\b|[✗✖]`)
+
+// legacyBrewNoChange is how Homebrew before 2.2.0 said nothing was outdated,
+// exiting 1; later releases warn and exit 0.
+var legacyBrewNoChange = regexp.MustCompile(`(?m)^Error: (\S+ \S+ already installed)\s*$`)
+
+// noChangeDespiteError reports whether the output of a command that exited
+// non-zero still only says there was nothing to do.
+func (m Manager) noChangeDespiteError(output string) bool {
+	if m == Brew {
+		output = legacyBrewNoChange.ReplaceAllString(output, "$1")
+	}
+	if failureReport.MatchString(output) {
+		return false
+	}
+	return containsAnyFold(output, failedExitNoChangePhrases[m])
 }
 
 // DetectManager resolves the manager that owns t's installed copy.
@@ -330,11 +364,13 @@ func parseVersionFromAtSuffix(output, pkg string) string {
 	return ""
 }
 
+// IsNoChangeOutput is for a command that exited zero; see noChangeDespiteError
+// for the non-zero case.
 func (m Manager) IsNoChangeOutput(output string) bool {
-	patterns, ok := noChangePatterns[m]
-	if !ok {
-		return false
-	}
+	return containsAnyFold(output, noChangePatterns[m])
+}
+
+func containsAnyFold(output string, patterns []string) bool {
 	out := strings.ToLower(output)
 	for _, p := range patterns {
 		if strings.Contains(out, p) {
