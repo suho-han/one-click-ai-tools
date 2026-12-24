@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -79,5 +80,35 @@ func TestEnabledHonoursEnv(t *testing.T) {
 		if got := Enabled(); got != want {
 			t.Fatalf("%q: got %v", value, got)
 		}
+	}
+}
+
+func TestAppendKeepsLogDirPrivate(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix permission bits")
+	}
+	for name, existing := range map[string]bool{"created": false, "tightened": true} {
+		t.Run(name, func(t *testing.T) {
+			home := t.TempDir()
+			if existing {
+				if err := os.MkdirAll(Dir(home), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				// Chmod is not subject to the umask.
+				if err := os.Chmod(Dir(home), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := Append(home, NewEntry("v", "oct", time.Now(), 0, nil)); err != nil {
+				t.Fatal(err)
+			}
+			info, err := os.Stat(Dir(home))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := info.Mode().Perm(); got != 0o700 {
+				t.Fatalf("log dir mode = %o, want 700", got)
+			}
+		})
 	}
 }

@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"os"
 	"time"
 
@@ -29,10 +30,12 @@ func recordRun(executed *cobra.Command, started time.Time, exitCode int, err err
 	if executed != nil {
 		command = executed.CommandPath()
 	}
-	entry := runlog.NewEntry(rootCmd.Version, command, started, exitCode, err)
-	if entry.Error != "" {
-		entry.Error = feedback.NewRedactor(home).Redact(entry.Error)
+	if err != nil {
+		// Redact before NewEntry truncates: a token cut at the size limit no
+		// longer matches its pattern.
+		err = errors.New(feedback.NewRedactor(home).Redact(err.Error()))
 	}
+	entry := runlog.NewEntry(rootCmd.Version, command, started, exitCode, err)
 	_ = runlog.Append(home, entry)
 }
 
@@ -43,8 +46,10 @@ func runLogWorthy(executed *cobra.Command, err error) bool {
 	if executed == nil || !commandEligible(executed) {
 		return false
 	}
-	if f := executed.Flags().Lookup("json"); f != nil && f.Value.String() == "true" {
-		return false
+	for _, name := range []string{"help", "json"} {
+		if f := executed.Flags().Lookup(name); f != nil && f.Value.String() == "true" {
+			return false
+		}
 	}
 	return true
 }
