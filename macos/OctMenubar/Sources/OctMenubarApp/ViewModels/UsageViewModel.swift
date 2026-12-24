@@ -97,7 +97,9 @@ final class UsageViewModel: ObservableObject {
         watchdogTask?.cancel()
         watchdogTask = nil
         switch outcome {
-        case .success(let fresh):
+        case .success(var fresh):
+            // Settings may have changed while the request was in flight.
+            fresh.autoRefreshLabel = DurationFormatter.label(for: currentRefreshInterval())
             snapshot = fresh
             hasSuccessfulSnapshot = true
             refreshError = nil
@@ -183,7 +185,12 @@ final class UsageViewModel: ObservableObject {
 
     private func scheduleRefreshTimer() {
         refreshTimer?.invalidate()
-        refreshTimer = Timer.scheduledTimer(withTimeInterval: currentRefreshInterval(), repeats: true) { [weak self] _ in
+        let interval = currentRefreshInterval()
+        let label = DurationFormatter.label(for: interval)
+        if !snapshot.isPlaceholder, snapshot.autoRefreshLabel != label {
+            snapshot.autoRefreshLabel = label
+        }
+        refreshTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 self?.refresh()
             }

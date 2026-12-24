@@ -8,7 +8,7 @@ struct UsageSnapshot: Equatable {
     let summaryLine: String
     let lastRefreshLabel: String
     let nextRefreshLabel: String
-    let autoRefreshLabel: String
+    var autoRefreshLabel: String
     let providers: [ProviderCard]
 
     static let placeholder = UsageSnapshot(
@@ -18,7 +18,7 @@ struct UsageSnapshot: Equatable {
         summaryLine: "Loading usage…",
         lastRefreshLabel: "-",
         nextRefreshLabel: "pending",
-        autoRefreshLabel: "Auto refresh: every 1m",
+        autoRefreshLabel: "1m",
         providers: [
             ProviderCard(name: "codex", status: .loading, metrics: [], message: "Waiting for first refresh"),
             ProviderCard(name: "claude-code", status: .loading, metrics: [], message: "Refresh timer starts after launch"),
@@ -34,7 +34,7 @@ struct UsageSnapshot: Equatable {
             summaryLine: "Refresh failed",
             lastRefreshLabel: "-",
             nextRefreshLabel: "pending",
-            autoRefreshLabel: "Auto refresh: every \(DurationFormatter.label(for: refreshInterval))",
+            autoRefreshLabel: DurationFormatter.label(for: refreshInterval),
             providers: [
                 ProviderCard(name: "oct", status: .error, metrics: [], message: message),
             ]
@@ -63,6 +63,9 @@ struct ProviderCard: Equatable, Identifiable {
     let resetCreditsCachedAt: Date?
     let authRequired: Bool
     let canReconnect: Bool
+    /// Percentage points the weekly window rose in the last 24h, nil when the
+    /// CLI reports no history.
+    let activity24h: Double?
     let message: String?
 
     init(
@@ -76,6 +79,7 @@ struct ProviderCard: Equatable, Identifiable {
         resetCreditsCachedAt: Date? = nil,
         authRequired: Bool = false,
         canReconnect: Bool = false,
+        activity24h: Double? = nil,
         message: String?
     ) {
         self.id = name
@@ -89,6 +93,7 @@ struct ProviderCard: Equatable, Identifiable {
         self.resetCreditsCachedAt = resetCreditsCachedAt
         self.authRequired = authRequired
         self.canReconnect = authRequired && canReconnect
+        self.activity24h = activity24h
         self.message = message
     }
 
@@ -145,6 +150,31 @@ struct ProviderCard: Equatable, Identifiable {
         return metrics.first
     }
 
+    /// Remaining share (0...100) of the weekly window, like every
+    /// UsageMetric.percent. Without a plain "7d" bucket (antigravity) the
+    /// "<model> 7d" bucket with the least left counts.
+    var weeklyRemainingPercent: Double? {
+        weeklyMetric?.percent
+    }
+
+    private var weeklyMetric: UsageMetric? {
+        if let weekly = metrics.first(where: { $0.label == "7d" }) {
+            return weekly
+        }
+        return metrics.filter { $0.label.hasSuffix(" 7d") && $0.percent != nil }
+            .min { ($0.percent ?? 0) < ($1.percent ?? 0) }
+    }
+
+    /// The metric behind the menu bar gauge: the weekly window, else the
+    /// compact one (Copilot has only "quota"), so a provider without a weekly
+    /// window does not draw a full frame that reads as 100% left.
+    var gaugeMetric: UsageMetric? {
+        if let weekly = weeklyMetric, weekly.percent != nil {
+            return weekly
+        }
+        return compactMetric?.percent == nil ? nil : compactMetric
+    }
+
     var compactMetricValue: String {
         guard let metric = compactMetric else {
             return "?"
@@ -174,7 +204,9 @@ struct ProviderCard: Equatable, Identifiable {
             return .primary
         }
 
-        switch name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        // Account rows ("codex:second") share their parent's color.
+        let parent = name.prefix { $0 != ":" }
+        switch parent.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
         case "claude-code":
             return Color(red: 0.93, green: 0.56, blue: 0.31)
         case "commandcode":
@@ -189,6 +221,20 @@ struct ProviderCard: Equatable, Identifiable {
             return Color(red: 0.99, green: 0.66, blue: 0.25)
         case "opencode":
             return Color(red: 0.97, green: 0.44, blue: 0.60)
+        case "kimi":
+            return Color(red: 0.09, green: 0.51, blue: 1.00)
+        case "qwen":
+            // Brand violet; the logo's #082DFF is too dark for dark surfaces
+            // and its lighter shades are DeepSeek's blue.
+            return Color(red: 0.38, green: 0.36, blue: 0.93)
+        case "minimax":
+            // Middle of the logo's pink-to-orange gradient.
+            return Color(red: 0.94, green: 0.23, blue: 0.36)
+        case "deepseek":
+            return Color(red: 0.30, green: 0.42, blue: 1.00)
+        case "zai", "openrouter", "grok":
+            // Black-and-white brands.
+            return Color(red: 0.62, green: 0.65, blue: 0.70)
         default:
             return .accentColor
         }
@@ -211,6 +257,27 @@ struct UsageMetric: Equatable {
         self.value = value
         self.percent = percent
         self.resetsIn = resetsIn
+    }
+
+    var isWeekly: Bool {
+        label == "7d" || label.hasSuffix(" 7d")
+    }
+
+    /// Column label in the Settings provider tiles; model names are kept.
+    var windowLabel: String {
+        label == "7d" ? "Week" : label
+    }
+
+    /// The rounded percentage, or the raw value of a count-only bucket.
+    var valueText: String {
+        percent.map { "\(Int($0.rounded()))%" } ?? value
+    }
+
+    /// "Week 85%", or "Quota 81%" for another window; nil without a percentage.
+    var remainingText: String? {
+        guard let percent else { return nil }
+        let window = isWeekly ? "Week" : label.prefix(1).uppercased() + label.dropFirst()
+        return "\(window) \(Int(percent.rounded()))%"
     }
 }
 
@@ -290,6 +357,8 @@ struct UsageResponse: Decodable, Equatable {
         let resetCreditDetails: [ResetCreditDetail]
         let resetCreditsCachedAt: String?
         let message: String?
+        /// `history.activity_24h`; nil when missing or malformed.
+        let activity24h: Double?
 
         init(from decoder: Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -312,6 +381,13 @@ struct UsageResponse: Decodable, Equatable {
             resetCreditDetails = try container.decodeIfPresent([ResetCreditDetail].self, forKey: .resetCreditDetails) ?? []
             resetCreditsCachedAt = try container.decodeIfPresent(String.self, forKey: .resetCreditsCachedAt)
             message = try container.decodeIfPresent(String.self, forKey: .message)
+            // Optional extra: a bad value must not fail the response decode.
+            let history = try? container.nestedContainer(keyedBy: HistoryKeys.self, forKey: .history)
+            activity24h = try? history?.decode(Double.self, forKey: .activity24h)
+        }
+
+        enum HistoryKeys: String, CodingKey {
+            case activity24h = "activity_24h"
         }
 
         enum CodingKeys: String, CodingKey {
@@ -329,6 +405,7 @@ struct UsageResponse: Decodable, Equatable {
             case resetCreditDetails = "reset_credit_details"
             case resetCreditsCachedAt = "reset_credits_cached_at"
             case message
+            case history
         }
     }
 
@@ -362,6 +439,7 @@ extension UsageSnapshot {
                 resetCreditsCachedAt: ResetCountdown.parseResetTime(result.resetCreditsCachedAt),
                 authRequired: result.authRequired,
                 canReconnect: result.canReconnect,
+                activity24h: result.activity24h,
                 message: composedMessage(for: result)
             )
         }
@@ -375,7 +453,7 @@ extension UsageSnapshot {
             summaryLine: "\(summary.total) providers · \(summary.ok) ok · \(summary.warn) warn · \(summary.error) error",
             lastRefreshLabel: formatter.string(from: refreshDate),
             nextRefreshLabel: formatter.string(from: refreshDate.addingTimeInterval(refreshInterval)),
-            autoRefreshLabel: "Auto refresh: every \(DurationFormatter.label(for: refreshInterval))",
+            autoRefreshLabel: DurationFormatter.label(for: refreshInterval),
             providers: providers
         )
     }
@@ -583,6 +661,9 @@ enum DurationFormatter {
         let totalSeconds = max(Int(interval.rounded()), 1)
         let minutes = totalSeconds / 60
         let seconds = totalSeconds % 60
+        if totalSeconds % 3600 == 0 {
+            return "\(totalSeconds / 3600)h"
+        }
         if minutes > 0 && seconds > 0 {
             return "\(minutes)m\(seconds)s"
         }

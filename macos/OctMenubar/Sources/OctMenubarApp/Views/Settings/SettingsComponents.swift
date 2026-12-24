@@ -177,3 +177,43 @@ struct SettingsFeedbackMessage: View {
             )
     }
 }
+
+/// Selection chrome of the custom Settings tiles, matching the tab buttons.
+struct SettingsTileButtonStyle: ButtonStyle {
+    let isSelected: Bool
+    /// Provider color of a provider tile; drawn softer than the system accent
+    /// because many of those tiles can be selected at once.
+    var tint: Color?
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        let isHighlighted = isSelected || configuration.isPressed
+        return configuration.label
+            .background(
+                shape.fill(
+                    isHighlighted
+                        ? tint?.opacity(0.12) ?? Color.accentColor.opacity(0.24)
+                        : Color(nsColor: .quaternaryLabelColor).opacity(0.15)
+                )
+            )
+            .overlay(shape.stroke(
+                isHighlighted ? tint?.opacity(0.6) ?? Color.accentColor : .clear,
+                lineWidth: isHighlighted ? 1 : 0
+            ))
+            .contentShape(shape)
+    }
+}
+
+/// A menu bar image at its own size, shrinking to fit and never upscaling.
+struct MenubarIconView: View {
+    let image: NSImage
+
+    var body: some View {
+        Image(nsImage: image)
+            .renderingMode(image.isTemplate ? .template : .original)
+            .resizable()
+            .scaledToFit()
+            .frame(maxWidth: image.size.width, maxHeight: image.size.height)
+            .foregroundStyle(.primary)
+    }
+}

@@ -7,7 +7,7 @@ struct PopoverView: View {
     @ObservedObject var releaseMonitor: ReleaseUpdateMonitor
 
     private static let popoverWidth: CGFloat = 640
-    private static let popoverMaxHeight: CGFloat = 620
+    private static let popoverMaxHeight: CGFloat = 640
     private static let estimatedChromeHeight: CGFloat = 294
     private static let estimatedProviderRowHeight: CGFloat = 150
 
@@ -45,7 +45,7 @@ struct PopoverView: View {
     // a single spinner centered in the popover.
     private var loadingPlaceholder: some View {
         VStack {
-            HeaderView(snapshot: viewModel.snapshot, releaseMonitor: releaseMonitor)
+            HeaderView(snapshot: viewModel.snapshot, isRefreshing: viewModel.isRefreshing, releaseMonitor: releaseMonitor)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Spacer()
             DelayedProgressView()
@@ -65,7 +65,7 @@ struct PopoverView: View {
     private var loadedScrollContent: some View {
         ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 16) {
-                HeaderView(snapshot: viewModel.snapshot, releaseMonitor: releaseMonitor)
+                HeaderView(snapshot: viewModel.snapshot, isRefreshing: viewModel.isRefreshing, releaseMonitor: releaseMonitor)
                 if let refreshError = viewModel.refreshError {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Image(systemName: "exclamationmark.triangle.fill")
@@ -82,8 +82,6 @@ struct PopoverView: View {
                 }
                 Divider()
                 providerSection
-                Divider()
-                refreshMetadataSection
                 Divider()
                 FooterActionsView(
                     isRefreshing: viewModel.isRefreshing,
@@ -182,43 +180,5 @@ struct PopoverView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var refreshMetadataSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                metadataCard(label: "Last refresh", value: viewModel.snapshot.lastRefreshLabel)
-                metadataCard(label: "Next refresh", value: viewModel.snapshot.nextRefreshLabel)
-            }
-
-            HStack {
-                Label(
-                    viewModel.snapshot.autoRefreshLabel,
-                    systemImage: viewModel.isRefreshing ? "arrow.triangle.2.circlepath.circle.fill" : "clock"
-                )
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(viewModel.isRefreshing ? Color.accentColor : .secondary)
-                Spacer()
-            }
-        }
-    }
-
-    private func metadataCard(label: String, value: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(label)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.secondary)
-            Text(value)
-                .font(.system(size: 13, weight: .semibold, design: .rounded))
-                .foregroundStyle(.primary)
-            Spacer(minLength: 0)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color(nsColor: .controlBackgroundColor))
-        )
     }
 }
