@@ -44,6 +44,17 @@ func copilotGhAuthToken(ctx context.Context) (string, error) {
 	return token, nil
 }
 
+// dropCopilotGhToken forgets a token the API rejected, so a new gh login takes
+// effect before the TTL expires. A newer token stored meanwhile is kept.
+func dropCopilotGhToken(rejected string) {
+	copilotGhTokenMu.Lock()
+	if copilotGhTokenValue == rejected {
+		copilotGhTokenValue = ""
+		copilotGhTokenExpires = time.Time{}
+	}
+	copilotGhTokenMu.Unlock()
+}
+
 func resetCopilotGhTokenCache() {
 	copilotGhTokenMu.Lock()
 	copilotGhTokenValue = ""
