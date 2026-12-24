@@ -3,9 +3,16 @@ import SwiftUI
 struct SettingsAboutTab: View {
     @ObservedObject var releaseMonitor: ReleaseUpdateMonitor
     @ObservedObject var feedbackStore: FeedbackStore
+    @ObservedObject private var installer: ReleaseUpdateInstaller
 
     private static let repositoryURL = URL(string: "https://github.com/\(ReleaseUpdateMonitor.repo)")!
     private static let sponsorURL = URL(string: "https://github.com/sponsors/suho-han")!
+
+    init(releaseMonitor: ReleaseUpdateMonitor, feedbackStore: FeedbackStore) {
+        self.releaseMonitor = releaseMonitor
+        self.feedbackStore = feedbackStore
+        self.installer = releaseMonitor.installer
+    }
 
     var body: some View {
         SettingsSectionCard(
@@ -32,9 +39,38 @@ struct SettingsAboutTab: View {
                 get: { releaseMonitor.automaticallyInstallUpdates },
                 set: { releaseMonitor.setAutomaticallyInstallUpdates($0) }
             ))
-            Text("Checks GitHub Releases every five minutes. With automatic install, a newer release runs oct update on its own; otherwise the update prompt asks before anything runs.")
+            Text("Checks GitHub Releases every hour. With automatic install, a newer release runs oct update on its own; otherwise the update prompt asks before anything runs.")
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
+            Divider()
+            HStack(spacing: 8) {
+                Button {
+                    Task { await releaseMonitor.checkNow(manual: true) }
+                } label: {
+                    HStack(spacing: 6) {
+                        if releaseMonitor.isChecking {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Image(systemName: "arrow.clockwise")
+                        }
+                        Text(releaseMonitor.isChecking ? "Checking…" : "Check for updates")
+                    }
+                }
+                .buttonStyle(.bordered)
+                .disabled(!releaseMonitor.canCheckForUpdates || releaseMonitor.isChecking || installer.isUpdating)
+
+                if let update = releaseMonitor.availableUpdate {
+                    Button {
+                        installer.requestUpdate(to: update)
+                    } label: {
+                        Label("Update to \(update.tag)…", systemImage: "arrow.down.circle")
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(installer.isUpdating || releaseMonitor.isChecking)
+                }
+                Spacer(minLength: 0)
+            }
+            updateCheckStatus
         }
 
         SettingsSectionCard(
@@ -91,6 +127,46 @@ struct SettingsAboutTab: View {
             if let status = feedbackStore.status {
                 SettingsFeedbackMessage(feedback: status, compact: true)
             }
+        }
+    }
+
+    @ViewBuilder
+    private var updateCheckStatus: some View {
+        if !releaseMonitor.canCheckForUpdates {
+            Text("Update checks are unavailable in dev builds.")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+        } else if releaseMonitor.isChecking {
+            Text("Checking GitHub Releases…")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+        } else if let update = releaseMonitor.availableUpdate {
+            Label("A newer release (\(update.tag)) is available.", systemImage: "arrow.down.circle.fill")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(Color.accentColor)
+            if let error = releaseMonitor.lastCheckError {
+                SettingsFeedbackMessage(
+                    feedback: .warning("Last check failed: \(error)"),
+                    compact: true
+                )
+            }
+        } else if let error = releaseMonitor.lastCheckError {
+            SettingsFeedbackMessage(
+                feedback: .error("Update check failed: \(error)"),
+                compact: true
+            )
+        } else if releaseMonitor.lastCheckedAt != nil {
+            Label("This app is up to date.", systemImage: "checkmark.circle.fill")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(ReadableTint(Color(nsColor: .systemGreen)))
+        } else if !releaseMonitor.automaticallyChecksForUpdates {
+            Text("Automatic checks are off. Use Check for updates to check now.")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+        } else {
+            Text("Not checked yet.")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
         }
     }
 

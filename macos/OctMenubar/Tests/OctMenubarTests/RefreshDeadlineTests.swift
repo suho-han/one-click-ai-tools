@@ -106,6 +106,39 @@ final class RefreshDeadlineTests: XCTestCase {
             "a late-landing result must not clobber the watchdog's error snapshot")
     }
 
+    func testFailedRefreshKeepsLastSuccessfulSnapshot() async throws {
+        let stub = try writeExecutableStub(#"""
+        state="$0-calls"
+        n=0
+        [ -f "$state" ] && n=$(cat "$state")
+        n=$((n+1))
+        printf '%s\n' "$n" > "$state"
+        if [ "$n" -eq 1 ]; then
+            echo '{"summary":{"total":1,"ok":1,"warn":0,"error":0},"results":[{"provider":"codex","status":"ok","used":"12.5","unit":"percent"}]}'
+        else
+            echo "temporary failure" >&2
+            exit 1
+        fi
+        """#)
+        addTeardownBlock { try? FileManager.default.removeItem(atPath: stub.path + "-calls") }
+        let viewModel = UsageViewModel(
+            service: OctCLIService(executableURL: stub),
+            configurationStore: ConfigurationStore()
+        )
+        let loaded = await waitFor(5) {
+            !viewModel.isRefreshing && viewModel.snapshot.providers.first?.status == .ok
+        }
+        XCTAssertTrue(loaded, "initial refresh should succeed")
+
+        viewModel.refresh()
+        let failed = await waitFor(5) {
+            !viewModel.isRefreshing && viewModel.refreshError != nil
+        }
+        XCTAssertTrue(failed, "second refresh should surface an error")
+        XCTAssertEqual(viewModel.snapshot.providers.first?.name, "codex", "last successful providers must stay visible")
+        XCTAssertEqual(viewModel.snapshot.providers.first?.status, .ok)
+    }
+
     func testSuccessfulRefreshStillPublishesSnapshot() async throws {
         let stub = try writeExecutableStub(Self.validUsageJSON)
         let service = OctCLIService(executableURL: stub)
@@ -117,6 +150,33 @@ final class RefreshDeadlineTests: XCTestCase {
         XCTAssertTrue(refreshed, "the happy path must still land a real snapshot")
         XCTAssertEqual(viewModel.snapshot.providers.first?.name, "codex")
         XCTAssertEqual(viewModel.snapshot.providers.first?.status, .ok)
+    }
+
+    func testOnlyActionableCardOpensOneLoginForItsAccount() async throws {
+        let stub = try writeExecutableStub(#"""
+        case "$1 $2" in
+            "usage --json")
+                echo '{"summary":{},"results":[{"provider":"kimi:work","auth_required":true,"can_reconnect":true},{"provider":"grok","auth_required":true}]}'
+                ;;
+            "menubar reconnect") echo "$3" >> "$0-logins" ;;
+            *) exit 2 ;;
+        esac
+        """#)
+        let log = URL(fileURLWithPath: stub.path + "-logins")
+        addTeardownBlock { try? FileManager.default.removeItem(at: log) }
+        let model = UsageViewModel(service: OctCLIService(executableURL: stub), configurationStore: ConfigurationStore())
+        let loaded = await waitFor(5) { !model.isRefreshing }
+        guard loaded, model.snapshot.providers.count == 2 else { return XCTFail("missing provider rows") }
+        model.reconnect(model.snapshot.providers[1])
+        XCTAssertFalse(model.isOpeningReconnectTerminal)
+        let account = model.snapshot.providers[0]
+        model.reconnect(account)
+        XCTAssertTrue(model.isOpeningReconnectTerminal)
+        model.reconnect(account)
+        let finished = await waitFor(5) { !model.isOpeningReconnectTerminal }
+        XCTAssertTrue(finished)
+        XCTAssertNil(model.reconnectError)
+        XCTAssertEqual(try String(contentsOf: log, encoding: .utf8), "kimi:work\n")
     }
 
     func testResetCannotBeConfirmedAgainBeforePostSpendRefresh() async throws {

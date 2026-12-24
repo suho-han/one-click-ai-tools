@@ -77,6 +77,98 @@ final class ReleaseUpdateTests: XCTestCase {
         let next = ReleaseUpdate(tag: "v0.1.10")
         XCTAssertFalse(monitor.shouldAttemptAutoInstall(for: next))
     }
+
+    @MainActor
+    func testManualCheckRunsWhileAutomaticChecksAreOff() async throws {
+        let suite = "oct-manual-check-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let executable = try makeUpdateScript("""
+        #!/bin/sh
+        if [ "$*" != "update --check --json" ]; then exit 2; fi
+        printf '%s\\n' '{"available":true,"latest":"v0.1.7-beta.2"}'
+        """)
+        defer { try? FileManager.default.removeItem(at: executable.deletingLastPathComponent()) }
+        let monitor = ReleaseUpdateMonitor(
+            currentVersion: "0.1.7-beta.1",
+            service: OctCLIService(executableURL: executable),
+            defaults: defaults
+        )
+        monitor.setAutomaticallyInstallUpdates(false)
+        monitor.setAutomaticallyChecksForUpdates(false)
+
+        await monitor.checkNow(manual: true)
+
+        XCTAssertEqual(monitor.availableUpdate?.tag, "v0.1.7-beta.2")
+        XCTAssertNotNil(monitor.lastCheckedAt)
+        XCTAssertNil(monitor.lastCheckError)
+        XCTAssertFalse(monitor.isChecking)
+        XCTAssertFalse(monitor.automaticallyChecksForUpdates)
+    }
+
+    @MainActor
+    func testManualCheckReportsFailureAndKeepsPreviousUpdate() async throws {
+        let suite = "oct-manual-check-fail-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("oct-manual-fail-\(UUID())")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let executable = directory.appendingPathComponent("oct")
+        let attempts = directory.appendingPathComponent("attempts")
+        let script = """
+        #!/bin/sh
+        if [ "$*" != "update --check --json" ]; then exit 2; fi
+        if [ ! -f '\(attempts.path)' ]; then
+            : > '\(attempts.path)'
+            printf '%s\\n' '{"available":true,"latest":"v0.1.7-beta.2"}'
+        else
+            echo "network down" >&2
+            exit 1
+        fi
+        """
+        try script.write(to: executable, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
+        let monitor = ReleaseUpdateMonitor(
+            currentVersion: "0.1.7-beta.1",
+            service: OctCLIService(executableURL: executable),
+            defaults: defaults
+        )
+        monitor.setAutomaticallyInstallUpdates(false)
+
+        await monitor.checkNow(manual: true)
+        XCTAssertEqual(monitor.availableUpdate?.tag, "v0.1.7-beta.2")
+        XCTAssertNil(monitor.lastCheckError)
+
+        await monitor.checkNow(manual: true)
+        XCTAssertEqual(monitor.availableUpdate?.tag, "v0.1.7-beta.2")
+        XCTAssertTrue(monitor.lastCheckError?.contains("network down") == true)
+        XCTAssertNotNil(monitor.lastCheckedAt)
+        XCTAssertFalse(monitor.isChecking)
+    }
+
+    @MainActor
+    func testManualCheckIsUnavailableInDevBuilds() async throws {
+        let suite = "oct-manual-check-dev-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let executable = try makeUpdateScript("""
+        #!/bin/sh
+        printf '%s\\n' '{"available":false,"latest":""}'
+        """)
+        defer { try? FileManager.default.removeItem(at: executable.deletingLastPathComponent()) }
+        let monitor = ReleaseUpdateMonitor(
+            currentVersion: "dev",
+            service: OctCLIService(executableURL: executable),
+            defaults: defaults
+        )
+
+        XCTAssertFalse(monitor.canCheckForUpdates)
+        await monitor.checkNow(manual: true)
+        XCTAssertNil(monitor.lastCheckedAt)
+        XCTAssertNil(monitor.lastCheckError)
+        XCTAssertFalse(monitor.isChecking)
+    }
 }
 
 @MainActor

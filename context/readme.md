@@ -28,6 +28,7 @@ a view, `oct usage --notify` pushes alerts when thresholds are crossed.
 - [competitive_landscape_2026-09-12.md](competitive_landscape_2026-09-12.md): competitor scan + originality/open-source readiness assessment (usage space saturated; update+usage combination unoccupied)
 - [opencode_quota_feature_spec.md](opencode_quota_feature_spec.md): feature spec for a planned `oct quota` command (roadmap P2)
 - [todo.md](todo.md): flat backlog of future work + usage-provider endpoint research
+- [fix_plan_2026-12-16.md](fix_plan_2026-12-16.md): prioritized fix plan for the 2026-12-16 review (deferred items fixed; new findings planned)
 - [usage_provider_checklist.md](usage_provider_checklist.md): pre-merge checklist for adding/changing a usage provider (each item traces to a real review finding)
 
 Role boundary: `roadmap` decides order and priorities, `competitive_landscape`
@@ -56,6 +57,7 @@ instead.
 - [code_review_2026-09-10.md](code_review_2026-09-10.md): first audit pass (top-10 backlog; v0.1.5 baseline)
 - [improvement_plan_2026-09-10.md](improvement_plan_2026-09-10.md): execution plan for the first pass's Top 10 (executed; still-open 4-B / 4-C release items)
 - [code_review_2026-09-11.md](code_review_2026-09-11.md): second audit pass (error handling + inefficiencies); fixes landed and pushed
+- [code_review_2026-12-14.md](code_review_2026-12-14.md): CLI and menubar visual QA, Antigravity reconnect, feedback log handling
 
 ## Planning & Execution Archives — 2026-06 (completed)
 

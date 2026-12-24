@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"errors"
 	"fmt"
 	"io"
 
@@ -10,7 +9,6 @@ import (
 
 var (
 	configListJSON          bool
-	configUpdateJSON        string
 	configUpdatePayloadFlag string
 )
 
@@ -19,14 +17,8 @@ var configUpdateCmd = &cobra.Command{
 	Short: "Update configuration from a machine-readable payload",
 	Long: `Apply a JSON configuration payload (same key names as config list --json).
 
-Prefer --payload <json>; --json <payload> is the deprecated legacy
-spelling kept for older callers. Use --payload - to read the payload
-from stdin.`,
+Use --payload - to read the payload from stdin.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		if configUpdatePayloadFlag != "" && configUpdateJSON != "" {
-			return errors.New("use one of --payload or --json, not both")
-		}
-
 		raw := configUpdatePayloadFlag
 		if raw == "-" {
 			data, err := io.ReadAll(cmd.InOrStdin())
@@ -34,11 +26,6 @@ from stdin.`,
 				return fmt.Errorf("failed to read payload from stdin: %w", err)
 			}
 			raw = string(data)
-		} else if raw == "" {
-			raw = configUpdateJSON
-			if raw != "" {
-				fmt.Fprintln(cmd.ErrOrStderr(), "[oct] config update --json <payload> is deprecated; use --payload <json|-> instead")
-			}
 		}
 
 		payload, err := parseConfigUpdatePayload(raw)
@@ -57,6 +44,5 @@ func init() {
 	configListCmd.Flags().BoolVar(&configListJSON, "json", false, "print configuration as JSON")
 
 	configUpdateCmd.Flags().StringVar(&configUpdatePayloadFlag, "payload", "", "configuration update JSON payload ('-' reads stdin)")
-	configUpdateCmd.Flags().StringVar(&configUpdateJSON, "json", "", "deprecated: use --payload")
 	configCmd.AddCommand(configUpdateCmd)
 }

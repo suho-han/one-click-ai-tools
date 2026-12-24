@@ -7,7 +7,7 @@ struct PopoverView: View {
     @ObservedObject var releaseMonitor: ReleaseUpdateMonitor
 
     private static let popoverWidth: CGFloat = 640
-    private static let popoverMaxHeight: CGFloat = 620
+    private static let popoverMaxHeight: CGFloat = 640
     private static let estimatedChromeHeight: CGFloat = 294
     private static let estimatedProviderRowHeight: CGFloat = 150
 
@@ -35,7 +35,7 @@ struct PopoverView: View {
             get: { viewModel.reconnectError != nil },
             set: { if !$0 { viewModel.reconnectError = nil } }
         )) {
-            Button("OK", role: .cancel) {}
+            Button("Dismiss", role: .cancel) {}
         } message: {
             Text(viewModel.reconnectError ?? "")
         }
@@ -45,11 +45,12 @@ struct PopoverView: View {
     // a single spinner centered in the popover.
     private var loadingPlaceholder: some View {
         VStack {
-            HeaderView(snapshot: viewModel.snapshot, releaseMonitor: releaseMonitor)
+            HeaderView(snapshot: viewModel.snapshot, isRefreshing: viewModel.isRefreshing, releaseMonitor: releaseMonitor)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Spacer()
-            ProgressView()
+            DelayedProgressView()
                 .controlSize(.large)
+                .accessibilityLabel("Loading usage")
             Spacer()
         }
         .padding(16)
@@ -64,11 +65,23 @@ struct PopoverView: View {
     private var loadedScrollContent: some View {
         ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 16) {
-                HeaderView(snapshot: viewModel.snapshot, releaseMonitor: releaseMonitor)
+                HeaderView(snapshot: viewModel.snapshot, isRefreshing: viewModel.isRefreshing, releaseMonitor: releaseMonitor)
+                if let refreshError = viewModel.refreshError {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                        Text("Refresh failed: \(refreshError)")
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .padding(8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel("Refresh failed: \(refreshError)")
+                }
                 Divider()
                 providerSection
-                Divider()
-                refreshMetadataSection
                 Divider()
                 FooterActionsView(
                     isRefreshing: viewModel.isRefreshing,
@@ -97,7 +110,7 @@ struct PopoverView: View {
                     set: { shown in if !shown { viewModel.cancelResetCredit() } }
                 )
             ) {
-                Button("Use 1 Reset Credit") { viewModel.confirmResetCredit() }
+                Button("Use 1 Reset Credit", role: .destructive) { viewModel.confirmResetCredit() }
                 Button("Cancel", role: .cancel) {}
             } message: {
                 Text("One of \(viewModel.pendingResetCreditCard?.resetCredits ?? 0) remaining credits will be spent to clear this account's rate-limit windows immediately. Credits do not renew.")
@@ -109,7 +122,7 @@ struct PopoverView: View {
                     set: { shown in if !shown { viewModel.resetCreditError = nil } }
                 )
             ) {
-                Button("OK", role: .cancel) {}
+                Button("Dismiss", role: .cancel) {}
             } message: {
                 Text(viewModel.resetCreditError ?? "")
             }
@@ -161,49 +174,11 @@ struct PopoverView: View {
                     onResetCreditTap: isCodex && provider.resetCreditTarget != nil && (provider.resetCredits ?? 0) > 0 ? { viewModel.requestResetCredit(for: provider) } : nil,
                     isSpendingResetCredit: viewModel.isSpendingResetCredit,
                     loadResetCreditDetails: isCodex ? { try await viewModel.fetchResetCreditDetails(for: provider) } : nil,
-                    onReconnect: provider.authRequired ? { viewModel.reconnect(provider) } : nil,
+                    onReconnect: provider.canReconnect ? { viewModel.reconnect(provider) } : nil,
                     isOpeningReconnectTerminal: viewModel.isOpeningReconnectTerminal
                 )
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var refreshMetadataSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                metadataCard(label: "Last refresh", value: viewModel.snapshot.lastRefreshLabel)
-                metadataCard(label: "Next refresh", value: viewModel.snapshot.nextRefreshLabel)
-            }
-
-            HStack {
-                Label(
-                    viewModel.snapshot.autoRefreshLabel,
-                    systemImage: viewModel.isRefreshing ? "arrow.triangle.2.circlepath.circle.fill" : "clock"
-                )
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(viewModel.isRefreshing ? Color.accentColor : .secondary)
-                Spacer()
-            }
-        }
-    }
-
-    private func metadataCard(label: String, value: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(label)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.secondary)
-            Text(value)
-                .font(.system(size: 13, weight: .semibold, design: .rounded))
-                .foregroundStyle(.primary)
-            Spacer(minLength: 0)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color(nsColor: .controlBackgroundColor))
-        )
     }
 }

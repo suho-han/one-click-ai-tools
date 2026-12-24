@@ -406,6 +406,18 @@ struct OctCLIService {
         return (candidates.first?.standardizedFileURL ?? currentDirectoryURL.appendingPathComponent("oct"), searchedPaths)
     }
 
+    /// The beta helper must drive oct-beta, never the stable oct beside it:
+    /// direct launches (Finder/Spotlight) do not carry OCT_MENUBAR_OCT_PATH,
+    /// so resolving the stable binary would cross tracks.
+    static func isBetaHelperProcess(_ processExecutableURL: URL) -> Bool {
+        if processExecutableURL.lastPathComponent == "OctMenubarApp-beta" { return true }
+        let bundle = processExecutableURL
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .lastPathComponent
+        return bundle == "OctMenubarApp-beta.app"
+    }
+
     static func candidateExecutableURLs(
         environment: [String: String],
         currentDirectoryURL: URL,
@@ -426,6 +438,7 @@ struct OctCLIService {
             append(URL(fileURLWithPath: explicit))
         }
 
+        let cliName = isBetaHelperProcess(processExecutableURL) ? "oct-beta" : "oct"
         let baseDirectories = [
             currentDirectoryURL,
             processExecutableURL.deletingLastPathComponent(),
@@ -434,7 +447,7 @@ struct OctCLIService {
         for base in baseDirectories {
             var cursor = base.standardizedFileURL
             for _ in 0..<6 {
-                append(cursor.appendingPathComponent("oct"))
+                append(cursor.appendingPathComponent(cliName))
                 let parent = cursor.deletingLastPathComponent()
                 if parent.path == cursor.path { break }
                 cursor = parent
@@ -443,7 +456,7 @@ struct OctCLIService {
 
         if let rawPath = environment["PATH"] {
             for component in rawPath.split(separator: ":") where !component.isEmpty {
-                append(URL(fileURLWithPath: String(component)).appendingPathComponent("oct"))
+                append(URL(fileURLWithPath: String(component)).appendingPathComponent(cliName))
             }
         }
 

@@ -7,9 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"github.com/suho-han/one-click-ai-tools/internal/fsutil"
+	"github.com/suho-han/one-click-ai-tools/internal/syscmd"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -39,8 +39,7 @@ type LaunchItemState struct {
 // launchctlRun shells out to launchctl; a package var so tests can capture
 // load/unload calls without touching the user's launchd.
 var launchctlRun = func(args ...string) (string, error) {
-	cmd := exec.Command("launchctl", args...)
-	output, err := cmd.CombinedOutput()
+	output, err := syscmd.CombinedOutput("launchctl", args...)
 	return string(output), err
 }
 

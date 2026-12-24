@@ -3,13 +3,15 @@ package usage
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"github.com/suho-han/one-click-ai-tools/internal/netclient"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/suho-han/one-click-ai-tools/internal/netclient"
 )
 
 const commandCodeDefaultAPIBaseURL = "https://api.commandcode.ai"
@@ -95,6 +97,7 @@ func FetchCommandCodeUsage(ctx context.Context) UsageResult {
 
 	usageData, err := fetchCommandCodeUsageData(ctx, apiKey)
 	if err != nil {
+		result.AuthRequired = authSource == commandCodeAuthFileName() && errors.Is(err, netclient.ErrUnauthorized)
 		result.Status = "error"
 		result.Message = fmt.Sprintf("API error: %v", err)
 		if osDebugEnabled() {

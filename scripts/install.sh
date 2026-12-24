@@ -27,6 +27,12 @@ SKIP_PATH=${OCT_INSTALL_SKIP_PATH:-0}
 # launched automatically. Opt out with =0.
 RUN_MENUBAR=${OCT_INSTALL_RUN_MENUBAR:-1}
 
+# shell_single_quote prints $1 as one POSIX single-quoted shell word.
+shell_single_quote() {
+    escaped=$(printf '%s' "$1" | sed "s/'/'\\\\''/g")
+    printf "'%s'" "$escaped"
+}
+
 ui_line() {
     printf '%s\n' "$*"
 }
@@ -189,9 +195,27 @@ PLIST
     fi
     # A launch-at-login daemon registered by an older install points at that
     # bare executable; repoint it so the next login still starts the helper.
+    # plutil receives the path as a single argv value, so spaces/colons in a
+    # custom install dir cannot corrupt or silently skip the update.
     daemon_plist="${HOME}/Library/LaunchAgents/${daemon_label}.plist"
-    if [ -f "$daemon_plist" ] && [ -x /usr/libexec/PlistBuddy ]; then
-        /usr/libexec/PlistBuddy -c "Set :ProgramArguments:0 ${bundle}/Contents/MacOS/${HELPER_NAME}" "$daemon_plist" >/dev/null 2>&1 || true
+    if [ -f "$daemon_plist" ]; then
+        if command -v plutil >/dev/null 2>&1; then
+            daemon_tmp="${daemon_plist}.tmp.$$"
+            # plutil -replace on an array index inserts a new element on recent
+            # macOS instead of overwriting it. Rebuild element 0 on a copy and
+            # swap atomically so a failure never leaves the plist half-edited.
+            if cp -p "$daemon_plist" "$daemon_tmp" >/dev/null 2>&1 &&
+                plutil -remove 'ProgramArguments.0' "$daemon_tmp" >/dev/null 2>&1 &&
+                plutil -insert 'ProgramArguments.0' -string "${bundle}/Contents/MacOS/${HELPER_NAME}" "$daemon_tmp" >/dev/null 2>&1 &&
+                mv -f "$daemon_tmp" "$daemon_plist" >/dev/null 2>&1; then
+                :
+            else
+                rm -f "$daemon_tmp"
+                ui_note "Could not repoint the launch-at-login helper; re-enable it in menubar Settings."
+            fi
+        else
+            ui_note "plutil unavailable; could not repoint the launch-at-login helper."
+        fi
     fi
     return 0
 }
@@ -245,7 +269,7 @@ ensure_path_configured() {
     # rc file whose last line lacks a trailing newline.
     if ! {
         printf '\n%s\n' "$marker"
-        printf 'export PATH="%s:$PATH"\n' "$INSTALL_DIR"
+        printf 'export PATH=%s:"$PATH"\n' "$(shell_single_quote "$INSTALL_DIR")"
     } >> "$rc_file" 2>/dev/null; then
         path_summary='not updated (write failed)'
         ui_note "Could not write to ${rc_file}; add ${INSTALL_DIR} to PATH manually."
@@ -341,11 +365,11 @@ download() {
     url=$1
     dest=$2
     if command -v curl >/dev/null 2>&1; then
-        curl -fsSL --retry 3 --connect-timeout 20 -o "$dest" "$url"
+        curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 --connect-timeout 20 -o "$dest" "$url"
         return
     fi
     if command -v wget >/dev/null 2>&1; then
-        wget -q --timeout=20 --tries=3 -O "$dest" "$url"
+        wget -q --https-only --timeout=20 --tries=3 -O "$dest" "$url"
         return
     fi
     fail "curl or wget is required"
@@ -474,6 +498,10 @@ else
 fi
 
 ui_step "Extracting archive"
+archive_members=$(tar -tzf "$archive_path") || fail "could not list archive ${asset}"
+if printf '%s\n' "$archive_members" | grep -Eq '(^/|(^|/)\.\.(/|$))'; then
+    fail "archive contains an unsafe path: ${asset}"
+fi
 tar -xzf "$archive_path" -C "$tmpdir"
 
 # The archive always carries the binary as 'oct' regardless of what the
@@ -517,7 +545,20 @@ prompt_automatic_updates() {
     fi
 }
 
+prompt_noninteractive_notices() {
+    # The defaults stay unchanged, but piped/automated installs get the
+    # same disclosure an interactive terminal would show up front.
+    if [ -t 0 ] && [ -t 1 ]; then
+        return 0
+    fi
+    if [ "$os_name" = "darwin" ]; then
+        ui_note "Non-interactive install: automatic updates are enabled by default; disable them in menubar Settings."
+    fi
+    ui_note "Usage analytics is on by default; opt out with ${BIN_NAME} config set telemetry-enabled false or DO_NOT_TRACK=1."
+}
+
 prompt_automatic_updates
+prompt_noninteractive_notices
 
 ensure_path_configured
 

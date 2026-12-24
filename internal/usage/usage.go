@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"time"
@@ -24,6 +25,7 @@ type UsageResult struct {
 	Source       string            `json:"source"`
 	Status       string            `json:"status"`
 	AuthRequired bool              `json:"auth_required,omitempty"`
+	CanReconnect bool              `json:"-"` // Local capability, never persisted in a monitor snapshot.
 	Message      string            `json:"message"`
 	SourceDetail string            `json:"source_detail"`
 	Buckets      map[string]string `json:"buckets"`                 // e.g. {"5h": "10", "7d": "20"}
@@ -404,18 +406,26 @@ func fetchWithDeadline(ctx context.Context, provider string, fetcher func(contex
 }
 
 func PrintJSON(results []UsageResult) error {
-	return PrintJSONWithTrends(results, nil)
+	return PrintJSONWithTrendsTo(os.Stdout, results, nil)
 }
 
 // PrintJSONWithTrends is PrintJSON plus an optional per-result "history"
 // object; trends[i] belongs to results[i] (nil entries/slice omit it).
 func PrintJSONWithTrends(results []UsageResult, trends []*HistoryTrend) error {
+	return PrintJSONWithTrendsTo(os.Stdout, results, trends)
+}
+
+// PrintJSONWithTrendsTo writes the JSON payload to w. Display-only
+// truncation stays in table rendering; JSON consumers receive the full
+// diagnostic message.
+func PrintJSONWithTrendsTo(w io.Writer, results []UsageResult, trends []*HistoryTrend) error {
 	type UsageResultCompact struct {
 		Provider             string              `json:"provider"`
 		Plan                 string              `json:"plan,omitempty"`
 		PlanSource           string              `json:"plan_source,omitempty"`
 		Status               string              `json:"status"`
 		AuthRequired         bool                `json:"auth_required,omitempty"`
+		CanReconnect         bool                `json:"can_reconnect,omitempty"`
 		Used                 string              `json:"used"`
 		Unit                 string              `json:"unit"`
 		Buckets              map[string]string   `json:"buckets,omitempty"`
@@ -454,6 +464,7 @@ func PrintJSONWithTrends(results []UsageResult, trends []*HistoryTrend) error {
 			PlanSource:           r.PlanSource,
 			Status:               r.Status,
 			AuthRequired:         r.AuthRequired,
+			CanReconnect:         r.AuthRequired && r.CanReconnect,
 			Used:                 r.Used,
 			Unit:                 r.Unit,
 			Buckets:              r.Buckets,
@@ -463,7 +474,7 @@ func PrintJSONWithTrends(results []UsageResult, trends []*HistoryTrend) error {
 			ResetCreditDetails:   r.ResetCreditDetails,
 			ResetCreditsCachedAt: r.ResetCreditsCachedAt,
 			SourceDetail:         r.SourceDetail,
-			Message:              truncateText(r.Message, 48),
+			Message:              r.Message,
 		})
 
 		switch classifySummaryStatus(r) {
@@ -480,8 +491,8 @@ func PrintJSONWithTrends(results []UsageResult, trends []*HistoryTrend) error {
 	if err != nil {
 		return err
 	}
-	fmt.Println(string(data))
-	return nil
+	_, err = fmt.Fprintln(w, string(data))
+	return err
 }
 
 func classifySummaryStatus(r UsageResult) string {

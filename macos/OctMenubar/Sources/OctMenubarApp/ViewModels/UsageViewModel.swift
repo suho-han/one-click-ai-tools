@@ -6,6 +6,8 @@ import SwiftUI
 @MainActor
 final class UsageViewModel: ObservableObject {
     @Published private(set) var snapshot: UsageSnapshot
+    /// Last refresh error while a successful snapshot is still displayed.
+    @Published private(set) var refreshError: String?
     @Published private(set) var isRefreshing = false
     @Published private(set) var isSpendingResetCredit = false
     /// Card whose reset-credits badge was tapped — drives the confirmation
@@ -25,6 +27,9 @@ final class UsageViewModel: ObservableObject {
     /// fired) cannot resurrect stale data or clobber a newer refresh.
     private var generation = 0
     private var watchdogTask: Task<Void, Never>?
+    /// False until the first successful refresh; failures before that show
+    /// the full error snapshot, later failures keep the last good data.
+    private var hasSuccessfulSnapshot = false
 
     init(service: OctCLIService, configurationStore: ConfigurationStore) {
         self.service = service
@@ -92,16 +97,24 @@ final class UsageViewModel: ObservableObject {
         watchdogTask?.cancel()
         watchdogTask = nil
         switch outcome {
-        case .success(let fresh):
+        case .success(var fresh):
+            // Settings may have changed while the request was in flight.
+            fresh.autoRefreshLabel = DurationFormatter.label(for: currentRefreshInterval())
             snapshot = fresh
+            hasSuccessfulSnapshot = true
+            refreshError = nil
         case .failure(let message):
-            snapshot = .error(message: message, refreshInterval: currentRefreshInterval())
+            if hasSuccessfulSnapshot {
+                refreshError = message
+            } else {
+                snapshot = .error(message: message, refreshInterval: currentRefreshInterval())
+            }
         }
         isRefreshing = false
     }
 
     func reconnect(_ provider: ProviderCard) {
-        guard provider.authRequired, !isOpeningReconnectTerminal else { return }
+        guard provider.canReconnect, !isOpeningReconnectTerminal else { return }
         isOpeningReconnectTerminal = true
         Task {
             defer { isOpeningReconnectTerminal = false }
@@ -156,7 +169,11 @@ final class UsageViewModel: ObservableObject {
         do {
             try service.restartHelperDetached()
         } catch {
-            snapshot = .error(message: error.localizedDescription, refreshInterval: currentRefreshInterval())
+            if hasSuccessfulSnapshot {
+                refreshError = error.localizedDescription
+            } else {
+                snapshot = .error(message: error.localizedDescription, refreshInterval: currentRefreshInterval())
+            }
             return
         }
         NSApp.terminate(nil)
@@ -168,7 +185,12 @@ final class UsageViewModel: ObservableObject {
 
     private func scheduleRefreshTimer() {
         refreshTimer?.invalidate()
-        refreshTimer = Timer.scheduledTimer(withTimeInterval: currentRefreshInterval(), repeats: true) { [weak self] _ in
+        let interval = currentRefreshInterval()
+        let label = DurationFormatter.label(for: interval)
+        if !snapshot.isPlaceholder, snapshot.autoRefreshLabel != label {
+            snapshot.autoRefreshLabel = label
+        }
+        refreshTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 self?.refresh()
             }

@@ -89,6 +89,11 @@ func describeAntigravityCredential() CredentialStatus {
 func FetchAntigravityUsage(ctx context.Context) UsageResult {
 	result := withPlanDetection(ctx, baseAntigravityUsageResult(), detectAntigravityPlan)
 	if cliResult, ok := fetchAntigravityCLIUsage(ctx, result); ok {
+		// agy may disable or omit Gemini 5h once the weekly quota is spent.
+		// Buckets store percent used. Keep the raw cache and reset times intact.
+		if _, reported := cliResult.Buckets["model:Gemini 5h"]; !reported && cliResult.Buckets["model:Gemini 7d"] == "100.0" {
+			cliResult.Buckets["model:Gemini 5h"] = "100.0"
+		}
 		return cliResult
 	}
 	return result
@@ -113,18 +118,8 @@ func ReconnectAntigravity(ctx context.Context) error {
 	}
 	defer unlock()
 
-	// An initial prompt can run after sign-in. Only queue /logout when agy
-	// hasn't already reported that it needs a login. The probe uses the
-	// login-free `agy usage`; on an older agy, skip the probe (and /logout)
-	// rather than run `--print /usage`, which would open a second sign-in
-	// page in the browser.
-	if _, supported := antigravityInstalledVersion(ctx); supported {
-		out, probeErr := antigravityUsageCommandOutput(ctx, 15*time.Second, command.Path, antigravityUsageArgs...)
-		if !isAntigravityAuthFailure(out, probeErr) {
-			command.Args = append(command.Args, "--prompt-interactive", "/logout")
-		}
-	}
-
+	// The app and IDE may share this session. Leave account changes to
+	// the user in agy's UI, even when a quota check failed.
 	command.Stdin, command.Stdout, command.Stderr = os.Stdin, os.Stdout, os.Stderr
 	if err := command.Run(); err != nil {
 		return fmt.Errorf("run Antigravity sign-in: %w", err)

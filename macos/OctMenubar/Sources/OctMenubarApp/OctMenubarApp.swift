@@ -5,6 +5,10 @@ enum MenubarPreferences {
     static let sharedAlertThresholdKey = "oct.menubar.sharedAlertThreshold"
     static let automaticallyChecksForUpdatesKey = "oct.menubar.automaticallyChecksForUpdates"
     static let automaticallyInstallUpdatesKey = "oct.menubar.automaticallyInstallUpdates"
+    /// Last provider shown in the menu bar icon (hysteresis across launches).
+    static let primaryProviderKey = "oct.menubar.primaryProvider"
+    /// Card name the single icon is pinned to; empty or missing = automatic.
+    static let pinnedProviderKey = "oct.menubar.pinnedProvider"
 }
 
 @main
@@ -30,8 +34,12 @@ struct OctMenubarApp: App {
         Settings {
             // The status bar controller owns the app-wide ConfigurationStore;
             // the Settings scene observes that same instance so a save from
-            // either side reaches the other.
-            SettingsView(configurationStore: statusBarController.configurationStore)
+            // either side reaches the other. Its view model feeds the menu bar
+            // display previews with the same live usage.
+            SettingsView(
+                configurationStore: statusBarController.configurationStore,
+                usageViewModel: statusBarController.viewModel
+            )
         }
     }
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 	"github.com/suho-han/one-click-ai-tools/internal/notify"
+	"github.com/suho-han/one-click-ai-tools/internal/ui"
 	"github.com/suho-han/one-click-ai-tools/internal/update"
 	"github.com/suho-han/one-click-ai-tools/internal/usage"
 )
@@ -228,7 +229,8 @@ Legacy aliases 'gemini' and 'gemini-cli' still map to 'agy' for compatibility.`,
 				trends = recordAndLoadTrends(cmd, results, noHistory, noTrend)
 			}
 			if outputMode == "json" {
-				if err := usage.PrintJSONWithTrends(results, trends); err != nil {
+				markReconnectAvailability(results)
+				if err := usage.PrintJSONWithTrendsTo(cmd.OutOrStdout(), results, trends); err != nil {
 					return fmt.Errorf("print usage json: %w", err)
 				}
 				return nil
@@ -271,7 +273,12 @@ Legacy aliases 'gemini' and 'gemini-cli' still map to 'agy' for compatibility.`,
 			} else {
 				usage.PrintTableWithTrends(fm.results, trends, time.Now())
 			}
-			fmt.Println("\nTip: Run 'oct usage --help' for authentication instructions.")
+			const tip = "Tip: Run 'oct usage --help' for authentication instructions."
+			if ui.TerminalWidth(os.Stdout) < len(tip) {
+				fmt.Println("\nAuth help: oct usage --help")
+			} else {
+				fmt.Println("\n" + tip)
+			}
 		}
 		return nil
 	},
@@ -297,21 +304,22 @@ func recordAndLoadTrends(cmd *cobra.Command, results []usage.UsageResult, noHist
 // surfaces show remaining usage; --compact stays pinned to "remaining" per
 // its contract.
 func printUsageOutputMode(cmd *cobra.Command, outputMode string, results []usage.UsageResult) error {
+	out := cmd.OutOrStdout()
 	switch outputMode {
 	case "compact":
-		usage.RenderCompactRemaining(os.Stdout, results)
+		usage.RenderCompactRemaining(out, results)
 		return nil
 	case "json":
-		if err := usage.PrintJSON(results); err != nil {
+		if err := usage.PrintJSONWithTrendsTo(out, results, nil); err != nil {
 			return fmt.Errorf("print usage json: %w", err)
 		}
 		return nil
 	case "waybar":
-		return usage.RenderWaybarJSON(os.Stdout, results)
+		return usage.RenderWaybarJSON(out, results)
 	case "polybar":
-		return usage.RenderPolybarLine(os.Stdout, results)
+		return usage.RenderPolybarLine(out, results)
 	case "swiftbar":
-		return usage.RenderSwiftBar(os.Stdout, results)
+		return usage.RenderSwiftBar(out, results)
 	default:
 		return fmt.Errorf("unsupported usage output mode %q", outputMode)
 	}

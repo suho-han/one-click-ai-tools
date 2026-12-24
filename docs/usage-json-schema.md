@@ -6,7 +6,7 @@ this output (CI checks, status bars, cron jobs) should be able to upgrade `oct`
 without breakage.
 
 **Contract version:** as of v0.1.6-beta.3 (2026-09-18). Additive only since:
-`history` was added 2026-11-12.
+`history` was added 2026-11-12, `history.activity_24h` 2026-12-22.
 
 ## Stability promise
 
@@ -57,7 +57,8 @@ directly and treat message heuristics as internal.
 | `plan` | string | optional | Subscription plan name as reported by the provider (e.g. `pro`, `prolite`). |
 | `plan_source` | string | optional | Where the plan was detected from (diagnostic aid, free-form text). |
 | `status` | string | always | `ok`, `warn`, or `error`. `warn` = fetched with caveats (partial data, fallback path, credentials about to fail); `error` = no usable data. |
-| `auth_required` | boolean | optional | `true` when Codex, Claude, or Antigravity needs interactive sign-in. May remain set while cached usage is available. Not set for rate limits or transient network errors. |
+| `auth_required` | boolean | optional | `true` for an expired or rejected CLI-managed session, including while cached usage is available. May be absent for API keys, rate limits and transient network errors. |
+| `can_reconnect` | boolean | optional | `true` when macOS can resolve the interactive login command for this row. Computed locally at JSON output time. Show **Re-auth** only when both this field and `auth_required` are true. The original `status` remains unchanged. |
 | `used` | string | always | Usage value as a **decimal string** (not a number), e.g. `"42.5"`. Empty string or `"n/a"` when no data. String-on-purpose: it preserves provider formatting and distinguishes `0` from unknown. |
 | `unit` | string | always | `percent`, `requests`, `sessions`, `msgs`, or `USD`. New units may be added. |
 | `buckets` | map[string]string | optional | Per-window values, same string convention as `used`. Window keys seen today: `5h`, `7d`, `1m`; each provider emits its own subset. |
@@ -67,8 +68,8 @@ directly and treat message heuristics as internal.
 | `reset_credit_details` | array | optional | Claude OAuth grants, each with `title`, `count` (remaining credits in that grant), optional model/window `scope`, and optional RFC 3339 `expires_at`. Codex details are listed by `oct usage reset-credit --provider codex[:account] --json`. |
 | `reset_credits_cached_at` | string | optional | RFC 3339 timestamp of the last successful Claude reset inventory check. Present only when the count comes from the local cache, not on a live confirmation. |
 | `source_detail` | string | optional | Diagnostic detail about the credential/refresh state used for the fetch. Free-form; not a stable vocabulary. |
-| `message` | string | optional | Short human-readable note, **truncated to 48 characters** in JSON output. Not a stable vocabulary — parse at your own risk. |
-| `history` | object | optional | Local burn-rate forecast for this provider: `{"burn_rate_per_hour": 1.8, "eta_at": "2026-11-12T15:04:05Z", "samples": 7}`. `burn_rate_per_hour` is always present; `eta_at` is omitted when exhaustion is unknown or lands after the reported window reset. Omitted entirely when fewer than two local samples exist within the last 6 hours, or when the run used `--no-trend`. Derived only from local history (`~/.oct/state/usage-history.jsonl`), never from provider data. |
+| `message` | string | optional | Full human-readable diagnostic note. Table and other display renderers may shorten it for layout, but JSON output keeps the complete message. Not a stable vocabulary — parse at your own risk. |
+| `history` | object | optional | Local burn-rate forecast for this provider: `{"burn_rate_per_hour": 1.8, "eta_at": "2026-11-12T15:04:05Z", "samples": 7, "activity_24h": 12.5}`. `burn_rate_per_hour` and `activity_24h` are always present when `history` is; `eta_at` is omitted when exhaustion is unknown or lands after the reported window reset. Omitted entirely when fewer than two local samples exist within the last 6 hours, or when the run used `--no-trend`. Derived only from local history (`~/.oct/state/usage-history.jsonl`), never from provider data. `activity_24h` is the number of percentage points the weekly window (`7d`, else the busiest `… 7d` window, else the busiest named window) rose over the last 24 hours, summed across resets; local history is capped by lines, so it may cover less than 24 hours. |
 
 Fields marked optional are omitted (Go `omitempty`) when empty; never rely on
 them being present with an empty value.

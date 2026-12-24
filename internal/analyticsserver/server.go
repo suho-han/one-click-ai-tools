@@ -1,5 +1,6 @@
 // Package analyticsserver stores non-identifying command events and explicitly
-// submitted feedback text, never HTTP metadata or client addresses.
+// submitted feedback text, never HTTP metadata. Client addresses are used only
+// in memory for per-client rate limiting and are never stored.
 package analyticsserver
 
 import (
@@ -10,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"regexp"
@@ -64,6 +66,7 @@ type Service struct {
 	db           *sql.DB
 	rate         rateLimiter
 	feedbackRate rateLimiter
+	reportRate   rateLimiter
 	clearCSRF    string
 }
 
@@ -132,6 +135,12 @@ func Open(path string) (*Service, error) {
 		  message TEXT NOT NULL
 		)`,
 		"CREATE INDEX IF NOT EXISTS feedback_by_received_at ON feedback(received_at)",
+		`CREATE TABLE IF NOT EXISTS feedback_attachments (
+		  feedback_id INTEGER PRIMARY KEY,
+		  received_at TEXT NOT NULL,
+		  data BLOB NOT NULL
+		)`,
+		"CREATE INDEX IF NOT EXISTS feedback_attachments_by_received_at ON feedback_attachments(received_at)",
 	} {
 		if _, err := db.Exec(stmt); err != nil {
 			db.Close()
@@ -143,7 +152,7 @@ func Open(path string) (*Service, error) {
 		db.Close()
 		return nil, errors.New("cannot initialize dashboard action")
 	}
-	s := &Service{db: db, clearCSRF: hex.EncodeToString(secret[:])}
+	s := &Service{db: db, clearCSRF: hex.EncodeToString(secret[:]), reportRate: rateLimiter{limit: maxReportsPerMinute}}
 	if err := s.Prune(); err != nil {
 		db.Close()
 		return nil, errors.New("cannot prune expired analytics events")
@@ -153,7 +162,8 @@ func Open(path string) (*Service, error) {
 
 func (s *Service) Close() error { return s.db.Close() }
 
-// Prune removes events, installation observations and feedback older than 90 days.
+// Prune removes events, installation observations, feedback and feedback log
+// bundles older than 90 days.
 // The executable runs this on startup and each day.
 func (s *Service) Prune() error {
 	cutoff := time.Now().UTC().Add(-90 * 24 * time.Hour).Format(time.RFC3339)
@@ -161,6 +171,9 @@ func (s *Service) Prune() error {
 		return err
 	}
 	if _, err := s.db.Exec("DELETE FROM installations WHERE last_seen < ?", cutoff); err != nil {
+		return err
+	}
+	if _, err := s.db.Exec("DELETE FROM feedback_attachments WHERE received_at < ?", cutoff); err != nil {
 		return err
 	}
 	_, err := s.db.Exec("DELETE FROM feedback WHERE received_at < ?", cutoff)
@@ -193,6 +206,10 @@ func (s *Service) IngestHandler() http.Handler {
 			s.ingestFeedback(w, r)
 			return
 		}
+		if r.URL.Path == "/v1/feedback/report" {
+			s.ingestFeedbackReport(w, r)
+			return
+		}
 		if r.URL.Path != "/v1/events" {
 			http.NotFound(w, r)
 			return
@@ -202,7 +219,7 @@ func (s *Service) IngestHandler() http.Handler {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		if !s.rate.allow() {
+		if !s.rate.allow(requestClientIP(r)) {
 			http.Error(w, "rate limit exceeded", http.StatusTooManyRequests)
 			return
 		}
@@ -399,24 +416,74 @@ func jsonValue(d *json.Decoder) error {
 	return err
 }
 
-// One process-wide fixed-window bound for all clients, independent of IP.
+// requestClientIP identifies the client for in-memory rate limiting only.
+// The public listener is loopback-only behind a reverse proxy, so proxy
+// headers are trusted only for loopback peers; direct non-loopback callers
+// are keyed by their socket address and cannot spoof the header.
+func requestClientIP(r *http.Request) string {
+	remote := strings.TrimSpace(r.RemoteAddr)
+	host, _, err := net.SplitHostPort(remote)
+	if err == nil {
+		remote = host
+	}
+	if ip := net.ParseIP(remote); ip != nil && ip.IsLoopback() {
+		if cf := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cf != "" {
+			return cf
+		}
+		if forwarded := r.Header.Get("X-Forwarded-For"); forwarded != "" {
+			if first := strings.TrimSpace(strings.Split(forwarded, ",")[0]); first != "" {
+				return first
+			}
+		}
+	}
+	if remote == "" {
+		return "unknown"
+	}
+	return remote
+}
+
+// Per-client fixed-window bound. Each client gets its own quota so one
+// unauthenticated caller cannot exhaust the bucket for everyone else.
 type rateLimiter struct {
-	mu    sync.Mutex
+	mu        sync.Mutex
+	windows   map[string]*rateWindow
+	lastSweep time.Time
+	// limit is the per-minute quota; zero means 120.
+	limit int
+}
+
+type rateWindow struct {
 	until time.Time
 	count int
 }
 
-func (l *rateLimiter) allow() bool {
+func (l *rateLimiter) allow(key string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := time.Now()
-	if !now.Before(l.until) {
-		l.until = now.Add(time.Minute)
-		l.count = 0
+	if l.windows == nil {
+		l.windows = make(map[string]*rateWindow)
 	}
-	if l.count >= 120 {
+	if now.Sub(l.lastSweep) >= time.Minute {
+		for k, window := range l.windows {
+			if !now.Before(window.until) {
+				delete(l.windows, k)
+			}
+		}
+		l.lastSweep = now
+	}
+	window := l.windows[key]
+	if window == nil || !now.Before(window.until) {
+		window = &rateWindow{until: now.Add(time.Minute)}
+		l.windows[key] = window
+	}
+	limit := l.limit
+	if limit <= 0 {
+		limit = 120
+	}
+	if window.count >= limit {
 		return false
 	}
-	l.count++
+	window.count++
 	return true
 }

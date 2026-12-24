@@ -14,15 +14,35 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/spf13/viper"
 )
+
+func TestPrintJSONPreservesFullMessageAndUsesWriter(t *testing.T) {
+	long := strings.Repeat("auth diagnostic ", 12)
+	var buf bytes.Buffer
+	if err := PrintJSONWithTrendsTo(&buf, []UsageResult{{Provider: "codex", Status: "error", Message: long}}, nil); err != nil {
+		t.Fatalf("PrintJSONWithTrendsTo: %v", err)
+	}
+	var payload struct {
+		Results []struct {
+			Message string `json:"message"`
+		} `json:"results"`
+	}
+	if err := json.Unmarshal(buf.Bytes(), &payload); err != nil {
+		t.Fatalf("parse: %v\n%s", err, buf.String())
+	}
+	if len(payload.Results) != 1 || payload.Results[0].Message != long {
+		t.Fatalf("message = %q, want full %q", payload.Results[0].Message, long)
+	}
+}
 
 func TestPrintJSON_SummarySchemaAndCounts(t *testing.T) {
 	results := []UsageResult{
 		{Provider: "alpha", Plan: "plus", PlanSource: "codex auth.jwt id_token", Status: "ok", Used: "10"},
 		{Provider: "beta", Status: "ok", Used: "n/a"},                                          // warn: no numeric usage
 		{Provider: "cursor", Status: "ok", Used: "0", Message: "No data: No local logs found"}, // warn: zero with not-found signal
-		{Provider: "delta", Status: "warn", AuthRequired: true, Used: "0", Message: "Authentication required"},
+		{Provider: "delta", Status: "warn", AuthRequired: true, CanReconnect: true, Used: "0", Message: "Authentication required"},
 		{Provider: "gamma", Status: "error", Used: "n/a"},
 	}
 
@@ -64,7 +84,7 @@ func TestPrintJSON_SummarySchemaAndCounts(t *testing.T) {
 	if payload.Results[0]["plan_source"] != "codex auth.jwt id_token" {
 		t.Fatalf("expected compact JSON to include plan_source, got %+v", payload.Results[0])
 	}
-	if payload.Results[3]["auth_required"] != true {
+	if payload.Results[3]["auth_required"] != true || payload.Results[3]["can_reconnect"] != true {
 		t.Fatalf("authentication warning lost its reconnect signal: %+v", payload.Results[3])
 	}
 	if _, ok := payload.Results[4]["auth_required"]; ok {
@@ -457,5 +477,29 @@ func TestSharedUsageDisplay(t *testing.T) {
 	}
 	if !reflect.DeepEqual(metrics, fixture.Expected.Metrics) {
 		t.Errorf("metrics=%v, want %v", metrics, fixture.Expected.Metrics)
+	}
+}
+
+func TestTableFitsDisplayCells(t *testing.T) {
+	t.Setenv("LC_ALL", "en_US.UTF-8")
+	t.Setenv("TERM", "xterm")
+	t.Setenv("OCT_NO_ICONS", "")
+	for _, width := range []int{40, 55, 80, 120} {
+		t.Setenv("COLUMNS", fmt.Sprint(width))
+		var buf bytes.Buffer
+		RenderTable(&buf, []UsageResult{
+			{Provider: "Antigravity", Unit: "percent", Status: "ok", Buckets: map[string]string{"5h": "0.0", "7d": "20.0", "1m": "50.0"}},
+			{Provider: "codex:개발팀", Status: "warn", Plan: "e\u0301quipe", Message: "사용량이 높음. 남은 한도 확인 필요"},
+			{Provider: strings.Repeat("🧩", 60), Status: strings.Repeat("x", 60), Message: "first\n\x1b[2Jsecond"},
+		})
+		out := ansi.Strip(buf.String())
+		if strings.Contains(buf.String(), "\x1b[2J") || !strings.Contains(out, "확인 필요") || !strings.Contains(out, "1m 50.0% left") {
+			t.Fatalf("lost data or embedded controls:\n%s", out)
+		}
+		for _, line := range strings.Split(out, "\n") {
+			if line != "" && ansi.StringWidth(line) != min(width, 92) {
+				t.Fatalf("width %d: misaligned line %q", width, line)
+			}
+		}
 	}
 }

@@ -140,8 +140,9 @@ func fetchClaudeUsage(ctx context.Context, client *http.Client) UsageResult {
 		}
 	}
 
-	// Fallback to environment variable
-	if token == "" {
+	// A rejected environment token is not evidence of an expired CLI session.
+	useEnvironmentToken := token == ""
+	if useEnvironmentToken {
 		token = os.Getenv("CLAUDE_API_TOKEN")
 	}
 
@@ -242,6 +243,10 @@ func fetchClaudeUsage(ctx context.Context, client *http.Client) UsageResult {
 		if resp.StatusCode == http.StatusUnauthorized {
 			if cliResult, ok := fetchClaudeCLIUsage(ctx, result, "OAuth API unauthorized"); ok {
 				return cliResult
+			}
+			if useEnvironmentToken {
+				result.Message = "Claude rejected CLAUDE_API_TOKEN (HTTP 401)"
+				return result
 			}
 			result.AuthRequired = true
 			result.Status = "error"

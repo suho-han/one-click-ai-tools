@@ -68,7 +68,7 @@ final class UsageSnapshotTests: XCTestCase {
         XCTAssertEqual(snapshot.summaryLine, "2 providers · 1 ok · 1 warn · 0 error")
         XCTAssertEqual(snapshot.lastRefreshLabel, "02:12:44")
         XCTAssertEqual(snapshot.nextRefreshLabel, "02:13:44")
-        XCTAssertEqual(snapshot.autoRefreshLabel, "Auto refresh: every 1m")
+        XCTAssertEqual(snapshot.autoRefreshLabel, "1m")
         XCTAssertEqual(snapshot.providers.count, 2)
         XCTAssertEqual(snapshot.providers[0], ProviderCard(name: "codex", status: .ok, metrics: [.init(label: "5h", value: "37.0%", percent: 37.0), .init(label: "7d", value: "65.0%", percent: 65.0)], message: "Usage extracted from local Codex session logs"))
         XCTAssertEqual(snapshot.providers[1], ProviderCard(name: "opencode", status: .warn, metrics: [], message: "No data: No local OpenCode session logs found"))
@@ -444,21 +444,32 @@ final class UsageSnapshotTests: XCTestCase {
         XCTAssertNil(snapshot.providers[1].resetCredits)
     }
 
+    @MainActor
     func testOnlyAuthenticationWarningsCanReconnect() throws {
         let json = #"""
         {
           "summary": {},
           "results": [
-            { "provider": "claude-code", "status": "error", "auth_required": true },
-            { "provider": "codex:work", "status": "ok", "used": "22", "auth_required": true },
-            { "provider": "codex:personal", "status": "warn", "message": "API rate limited" }
+            { "provider": "claude-code", "status": "error", "auth_required": true, "can_reconnect": true },
+            { "provider": "codex:work", "status": "ok", "used": "22", "auth_required": true, "can_reconnect": true },
+            { "provider": "codex:personal", "status": "warn", "message": "API rate limited" },
+            { "provider": "kimi", "status": "warn", "auth_required": true },
+            { "provider": "grok", "status": "error", "auth_required": true, "can_reconnect": false },
+            { "provider": "qwen", "status": "warn", "can_reconnect": true }
           ]
         }
         """#
         let response = try JSONDecoder().decode(UsageResponse.self, from: Data(json.utf8))
         let snapshot = UsageSnapshot.from(response: response, refreshDate: Date(), refreshInterval: 60)
-        XCTAssertEqual(snapshot.providers.map(\.status), [.warn, .warn, .warn])
-        XCTAssertEqual(snapshot.providers.filter(\.authRequired).map(\.name), ["claude-code", "codex:work"])
+        let cards = snapshot.providers
+        XCTAssertTrue(cards.allSatisfy { $0.status == .warn })
+        XCTAssertEqual(cards.filter(\.canReconnect).map(\.name), ["claude-code", "codex:work"])
+        let widths = UsageRowMetrics.columnWidths(for: cards)
+        let labels = cards.map {
+            ProviderCardView(provider: $0, columnWidths: widths, onReconnect: {}).statusBadgeText
+        }
+        XCTAssertEqual(labels, ["Re-auth", "Re-auth", "WARN", "WARN", "WARN", "WARN"])
+        XCTAssertEqual(ProviderCardView(provider: cards[0], columnWidths: widths).statusBadgeText, "WARN")
     }
 
     func testResetCreditHoverListsEachActiveCreditWithExpiry() throws {
@@ -969,7 +980,8 @@ final class UsageSnapshotTests: XCTestCase {
 
         XCTAssertEqual(draft.menubarTitleMode, .compact)
         XCTAssertEqual(decoded.menubarTitleMode, .compact)
-        XCTAssertEqual(MenubarTitleMode.compact.label, "Compact %")
+        XCTAssertEqual(MenubarTitleMode.compact.label, "All providers")
+        XCTAssertEqual(MenubarTitleMode.oct.label, "One provider")
     }
 
     func testResolveExecutablePrefersExplicitOverride() throws {
@@ -1009,6 +1021,46 @@ final class UsageSnapshotTests: XCTestCase {
         XCTAssertEqual(resolution.url.standardizedFileURL.path, oct.standardizedFileURL.path)
     }
 
+    func testResolveExecutableUsesOctBetaForBetaHelper() throws {
+        let temp = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(UUID().uuidString)
+        let binDir = temp.appendingPathComponent("bin")
+        let macOSDir = binDir.appendingPathComponent("OctMenubarApp-beta.app/Contents/MacOS")
+        let oct = binDir.appendingPathComponent("oct")
+        let octBeta = binDir.appendingPathComponent("oct-beta")
+        try FileManager.default.createDirectory(at: macOSDir, withIntermediateDirectories: true)
+        for executable in [oct, octBeta] {
+            FileManager.default.createFile(atPath: executable.path, contents: Data())
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
+        }
+
+        let resolution = OctCLIService.resolveExecutable(
+            environment: [:],
+            currentDirectoryURL: URL(fileURLWithPath: "/"),
+            processExecutableURL: macOSDir.appendingPathComponent("OctMenubarApp-beta")
+        )
+
+        XCTAssertEqual(resolution.url.standardizedFileURL.path, octBeta.standardizedFileURL.path)
+    }
+
+    func testResolveExecutableBetaHelperDoesNotFallBackToStableOct() throws {
+        let temp = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(UUID().uuidString)
+        let binDir = temp.appendingPathComponent("bin")
+        let macOSDir = binDir.appendingPathComponent("OctMenubarApp-beta.app/Contents/MacOS")
+        let oct = binDir.appendingPathComponent("oct")
+        try FileManager.default.createDirectory(at: macOSDir, withIntermediateDirectories: true)
+        FileManager.default.createFile(atPath: oct.path, contents: Data())
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: oct.path)
+
+        let resolution = OctCLIService.resolveExecutable(
+            environment: [:],
+            currentDirectoryURL: URL(fileURLWithPath: "/"),
+            processExecutableURL: macOSDir.appendingPathComponent("OctMenubarApp-beta")
+        )
+
+        XCTAssertEqual(resolution.url.lastPathComponent, "oct-beta", "beta helper must not resolve stable oct")
+        XCTAssertFalse(resolution.searchedPaths.contains(oct.standardizedFileURL.path))
+    }
+
     func testResolveExecutableWalksAncestorDirectories() throws {
         let temp = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(UUID().uuidString)
         let repoRoot = temp.appendingPathComponent("repo")
@@ -1032,11 +1084,13 @@ final class UsageSnapshotTests: XCTestCase {
     func testPopoverPreferredSizeCapsHeightForScrollableContent() {
         let compact = PopoverView.preferredSize(for: 2)
         XCTAssertEqual(compact.width, 640)
-        XCTAssertLessThan(compact.height, 620)
+        let fiveProviders = PopoverView.preferredSize(for: 5)
+        XCTAssertLessThan(compact.height, fiveProviders.height)
+        XCTAssertEqual(fiveProviders.height, 640)
 
         let crowded = PopoverView.preferredSize(for: 12)
         XCTAssertEqual(crowded.width, 640)
-        XCTAssertEqual(crowded.height, 620)
+        XCTAssertEqual(crowded.height, fiveProviders.height)
     }
 
     func testSettingsActionUsesSwiftUISettingsLink() throws {
@@ -1082,8 +1136,8 @@ final class UsageSnapshotTests: XCTestCase {
         // strip inside the card (title-row zIndex) and against the next
         // card in the column, which paints later and would otherwise cover
         // the overflow (card-root zIndex).
-        let zIndexRanges = source.ranges(of: ".zIndex(showsMessage ? 1 : 0)")
-        XCTAssertEqual(zIndexRanges.count, 2, "Provider card needs the bubble's zIndex at both the title row and the card root")
+        let zIndexRanges = source.ranges(of: ".zIndex(showsMessage || showsResetCreditDetails ? 1 : 0)")
+        XCTAssertEqual(zIndexRanges.count, 2, "Both message and credit bubbles must raise the title row and card root")
         if zIndexRanges.count == 2, let cardRootRange = source.range(of: ".onChange(of: isRefreshing)") {
             XCTAssertLessThan(
                 cardRootRange.lowerBound,
@@ -1093,7 +1147,7 @@ final class UsageSnapshotTests: XCTestCase {
         }
     }
 
-    func testRefreshMetadataRendersBelowProviderSection() throws {
+    func testRefreshMetadataInHeader() throws {
         let testFile = URL(fileURLWithPath: #filePath)
         let packageRoot = testFile
             .deletingLastPathComponent()
@@ -1104,16 +1158,12 @@ final class UsageSnapshotTests: XCTestCase {
         let headerSource = try String(contentsOf: headerPath, encoding: .utf8)
         let popoverSource = try String(contentsOf: popoverPath, encoding: .utf8)
 
-        XCTAssertFalse(headerSource.contains("Last refresh"), "Header should not own refresh metadata")
-        XCTAssertTrue(popoverSource.contains("refreshMetadataSection"), "Popover should render refresh metadata below provider usage")
-        XCTAssertLessThan(
-            popoverSource.range(of: "providerSection")!.lowerBound,
-            popoverSource.range(of: "refreshMetadataSection")!.lowerBound
-        )
-        XCTAssertLessThan(
-            popoverSource.range(of: "refreshMetadataSection")!.lowerBound,
-            popoverSource.range(of: "FooterActionsView")!.lowerBound
-        )
+        XCTAssertTrue(headerSource.contains("lastRefreshLabel"))
+        XCTAssertFalse(popoverSource.contains("lastRefreshLabel"))
+        XCTAssertFalse(headerSource.contains("nextRefreshLabel"))
+        XCTAssertFalse(popoverSource.contains("nextRefreshLabel"))
+        XCTAssertTrue(headerSource.contains("autoRefreshLabel"))
+        XCTAssertFalse(popoverSource.contains("autoRefreshLabel"))
     }
 
     func testPlaceholderSnapshotFlagsInitialLoadingState() {
@@ -1127,7 +1177,7 @@ final class UsageSnapshotTests: XCTestCase {
             summaryLine: "ok",
             lastRefreshLabel: "just now",
             nextRefreshLabel: "in 1m",
-            autoRefreshLabel: "Auto refresh: every 1m",
+            autoRefreshLabel: "1m",
             providers: [
                 ProviderCard(name: "codex", status: .ok, metrics: [], message: nil),
             ]
@@ -1145,7 +1195,7 @@ final class UsageSnapshotTests: XCTestCase {
         let popoverSource = try String(contentsOf: popoverPath, encoding: .utf8)
 
         XCTAssertTrue(popoverSource.contains("snapshot.isPlaceholder"), "provider header should branch on the initial loading state")
-        XCTAssertTrue(popoverSource.contains("ProgressView()"), "provider header should render a loading spinner while placeholder")
+        XCTAssertTrue(popoverSource.contains("DelayedProgressView()"), "provider header should render a loading spinner while placeholder")
     }
     func testUsageResponseToleratesMissingOptionalFields() throws {
         // The "new CLI, old helper" window: a future CLI may drop counts or a

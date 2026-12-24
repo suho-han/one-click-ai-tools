@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SettingsConfigurationTab: View {
     let selectedTab: SettingsTab
+    let usageViewModel: UsageViewModel
     @AppStorage(MenubarPreferences.useProviderAccentColorsKey) private var useProviderAccentColors = true
     @Binding var configDraft: ConfigurationDraft?
 
@@ -76,7 +77,7 @@ struct SettingsConfigurationTab: View {
             ),
             presenting: failureReport
         ) { _ in
-            Button("OK", role: .cancel) {}
+            Button("Dismiss", role: .cancel) {}
         } message: { report in
             Text(report.message)
         }
@@ -100,6 +101,7 @@ struct SettingsConfigurationTab: View {
             case .providers:
                 SettingsProvidersSection(
                     configDraft: $configDraft,
+                    usageViewModel: usageViewModel,
                     onDraftChange: onDraftChange,
                     toolUpdateStates: toolUpdateStates,
                     isAgentUpdating: isAgentUpdating,
@@ -130,6 +132,8 @@ struct SettingsConfigurationTab: View {
         }
     }
 
+    private static let refreshRates = ["1m", "5m", "10m", "30m", "1h"]
+
     private var displaySection: some View {
         SettingsSectionCard(
             title: "Usage display",
@@ -137,9 +141,24 @@ struct SettingsConfigurationTab: View {
             description: "Cards and menu bar always show remaining quota."
         ) {
             VStack(alignment: .leading, spacing: 8) {
-                Picker("Menu bar display", selection: menubarTitleModeBinding) {
-                    ForEach(MenubarTitleMode.allCases) { mode in
-                        Text(mode.label).tag(mode)
+                MenubarDisplayPicker(
+                    selection: menubarTitleModeBinding,
+                    usageViewModel: usageViewModel,
+                    usesColor: useProviderAccentColors
+                )
+
+                Picker("Refresh rate", selection: Binding(
+                    get: { configDraft?.menubarRefreshInterval ?? "1m" },
+                    set: {
+                        configDraft?.menubarRefreshInterval = $0
+                        onDraftChange()
+                    }
+                )) {
+                    ForEach(Self.refreshRates, id: \.self) { rate in
+                        Text(rate).tag(rate)
+                    }
+                    if let rate = configDraft?.menubarRefreshInterval, !Self.refreshRates.contains(rate) {
+                        Text(rate).tag(rate)
                     }
                 }
                 .pickerStyle(.segmented)

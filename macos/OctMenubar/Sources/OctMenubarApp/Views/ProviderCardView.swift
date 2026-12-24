@@ -35,8 +35,9 @@ struct ProviderCardView: View {
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
                         Text(provider.name)
                             .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(providerAccent)
+                            .foregroundStyle(ReadableTint(providerAccent))
                             .lineLimit(1)
+                            .help(provider.name)
 
                         if showsPlan {
                             Text("· \(provider.plan)")
@@ -61,7 +62,8 @@ struct ProviderCardView: View {
                         messageBubble(resetCreditHoverText(now: context.date))
                     }
                     .fixedSize()
-                    .alignmentGuide(.bottom) { $0[.top] - 4 }
+                    .frame(height: 0, alignment: .top)
+                    .offset(y: 4)
                     .allowsHitTesting(false)
                 }
             }
@@ -148,12 +150,25 @@ struct ProviderCardView: View {
         }
     }
 
+    private var reconnectAction: (() -> Void)? {
+        provider.canReconnect ? onReconnect : nil
+    }
+
+    var statusBadgeText: String {
+        reconnectAction == nil ? provider.status.badgeLabel : "Re-auth"
+    }
+
     private var statusBadge: some View {
         Group {
-            if let onReconnect {
-                Button(action: onReconnect) { statusBadgeLabel }
-                    .buttonStyle(.plain)
-                    .disabled(isOpeningReconnectTerminal)
+            if let reconnectAction {
+                Button(action: reconnectAction) {
+                    statusBadgeLabel
+                        .frame(minHeight: 24)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Sign in to \(provider.name) again")
+                .buttonStyle(ReconnectBadgeStyle())
+                .disabled(isOpeningReconnectTerminal)
             } else {
                 statusBadgeLabel
             }
@@ -161,7 +176,8 @@ struct ProviderCardView: View {
         .overlay(alignment: .bottomTrailing) {
             if showsMessage, let message = statusBadgeMessage {
                 messageBubble(message)
-                    .offset(y: 28)
+                    .frame(height: 0, alignment: .top)
+                    .offset(y: 4)
                     .transition(.opacity)
                     .allowsHitTesting(false)
             }
@@ -174,17 +190,20 @@ struct ProviderCardView: View {
     }
 
     private var statusBadgeLabel: some View {
-        Text(provider.status.badgeLabel)
+        let busy = reconnectAction != nil && isOpeningReconnectTerminal
+        return Text(statusBadgeText)
+            .fixedSize()
             .font(.system(size: 10, weight: .bold, design: .rounded))
-            .foregroundStyle(provider.status.tint)
-            .padding(.horizontal, 7)
+            .foregroundStyle(ReadableTint(busy ? .gray : provider.status.tint))
+            .padding(.horizontal, reconnectAction == nil ? 7 : 10)
             .padding(.vertical, 4)
-            .background(Capsule().fill(provider.status.softBackground))
+            .background(Capsule().fill(busy ? Color.gray.opacity(0.12) : provider.status.softBackground))
     }
 
     private var statusBadgeMessage: String? {
-        if onReconnect != nil {
-            let instruction = "Click WARN to reconnect in Terminal."
+        if reconnectAction != nil {
+            if isOpeningReconnectTerminal { return "Opening Terminal…" }
+            let instruction = "Click Re-auth to sign in again in Terminal."
             if let message = provider.message, !message.isEmpty {
                 return "\(instruction)\n\(message)"
             }
@@ -389,7 +408,7 @@ struct ProviderCardView: View {
             Text(")")
         }
         .font(.system(size: 10, weight: .semibold, design: .rounded))
-        .foregroundStyle(providerAccent)
+        .foregroundStyle(ReadableTint(providerAccent))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label == "?" ? "Reset credits unavailable" : "\(label) rate limit reset credits")
         .accessibilityHint(hint)
@@ -403,5 +422,14 @@ struct ProviderCardView: View {
         useProviderAccentColors
             ? providerAccent.opacity(0.14)
             : Color(nsColor: .windowBackgroundColor).opacity(0.8)
+    }
+}
+
+// Keep small text legible while Terminal is opening. The default disabled
+// opacity makes this orange badge hard to read on both appearances.
+private struct ReconnectBadgeStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(configuration.isPressed ? 0.8 : 1)
     }
 }

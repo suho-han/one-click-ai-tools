@@ -2,35 +2,56 @@ import SwiftUI
 
 struct HeaderView: View {
     let snapshot: UsageSnapshot
+    let isRefreshing: Bool
     @ObservedObject var releaseMonitor: ReleaseUpdateMonitor
     @ObservedObject private var installer: ReleaseUpdateInstaller
 
-    init(snapshot: UsageSnapshot, releaseMonitor: ReleaseUpdateMonitor) {
+    init(snapshot: UsageSnapshot, isRefreshing: Bool, releaseMonitor: ReleaseUpdateMonitor) {
         self.snapshot = snapshot
+        self.isRefreshing = isRefreshing
         self.releaseMonitor = releaseMonitor
         self.installer = releaseMonitor.installer
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(snapshot.title)
-                            .font(.system(size: 19, weight: .semibold))
-                        Text(Self.versionLabel)
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(.secondary)
-                        if let update = releaseMonitor.availableUpdate {
-                            updateButton(update)
-                        }
-                    }
-                    Text(snapshot.summaryLine)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.secondary)
+        HStack(spacing: 6) {
+            Image(nsImage: OctStatusIcon.headerImage)
+                .accessibilityHidden(true)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(snapshot.title)
+                    .font(.system(size: 19, weight: .semibold))
+                Text(Self.versionLabel)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.secondary)
+                if let update = releaseMonitor.availableUpdate {
+                    updateButton(update)
                 }
-                Spacer()
+            }
+            Spacer()
+            if snapshot.statusItemTitle != "oct" {
                 statusPill
+            }
+            if !snapshot.isPlaceholder {
+                VStack(alignment: .trailing, spacing: 2) {
+                    if snapshot.lastRefreshLabel != "-" {
+                        Text("Last refresh \(snapshot.lastRefreshLabel)")
+                    }
+                    HStack(spacing: 4) {
+                        if isRefreshing {
+                            ProgressView().controlSize(.mini)
+                        } else {
+                            Image(systemName: "clock")
+                        }
+                        Text(snapshot.autoRefreshLabel)
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Auto refresh every \(snapshot.autoRefreshLabel)")
+                    .accessibilityValue(isRefreshing ? "Refreshing" : "")
+                }
+                .font(.system(size: 11))
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
             }
         }
     }
@@ -67,7 +88,6 @@ struct HeaderView: View {
             .background(
                 Capsule().fill(Color(nsColor: .quaternaryLabelColor).opacity(0.15))
             )
-            .opacity(snapshot.statusItemTitle == "oct" ? 0 : 1)
     }
 
 }

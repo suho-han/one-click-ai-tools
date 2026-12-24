@@ -12,6 +12,8 @@ final class ProviderLogoTests: XCTestCase {
             "commandcode", "command code",
             "copilot", "github-copilot", "github",
             "opencode",
+            "kimi", "kimi:work", "qwen", "minimax", "mmx",
+            "zai", "deepseek", "openrouter", "grok", "grok:work",
         ]
         for name in names {
             let image = ProviderLogo.image(for: name)
@@ -22,7 +24,6 @@ final class ProviderLogoTests: XCTestCase {
 
     func testProvidersWithoutLogoAssetsReturnNil() {
         let names = [
-            "kimi", "zai", "qwen", "deepseek", "openrouter", "minimax", "grok",
             "", "unknown-provider",
         ]
         for name in names {
@@ -39,7 +40,7 @@ final class ProviderLogoTests: XCTestCase {
     func testBase64PayloadsStillDecode() {
         // Guards against the embedded payloads being corrupted by source
         // edits: every constant must decode as valid PNG bytes.
-        for name in ["claude-code", "commandcode", "codex", "cursor", "gemini", "copilot", "opencode"] {
+        for name in ["claude-code", "commandcode", "codex", "cursor", "gemini", "copilot", "opencode", "kimi", "qwen", "minimax", "zai", "deepseek", "openrouter", "grok"] {
             let image = ProviderLogo.image(for: name)
             XCTAssertNotNil(image, "embedded logo for \(name) failed to decode")
             XCTAssertGreaterThan(image?.tifFRepresentationDataSize ?? 0, 0)

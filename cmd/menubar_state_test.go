@@ -324,8 +324,8 @@ func TestTruncateMenubarText_RuneSafe(t *testing.T) {
 	if !utf8.ValidString(got) {
 		t.Fatalf("truncateMenubarText produced invalid UTF-8: %q", got)
 	}
-	if got := truncateMonitorText("abcdefghijklmnopqrstuvwxyz", 10); got != "abcdefg..." {
-		t.Fatalf("unexpected truncateMonitorText result: %q", got)
+	if got := truncateMenubarText("abcdefghijklmnopqrstuvwxyz", 10); got != "abcdefg..." {
+		t.Fatalf("unexpected truncateMenubarText result: %q", got)
 	}
 	if got := truncateMenubarText("abc", 3); got != "abc" {
 		t.Fatalf("short input must pass through: %q", got)

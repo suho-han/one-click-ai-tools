@@ -5,11 +5,12 @@ package cmd
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/suho-han/one-click-ai-tools/internal/syscmd"
 )
 
 func stopMenubarInstances() (menubarStopResult, error) {
@@ -42,7 +43,7 @@ type menubarTargetProcess struct {
 }
 
 func findMenubarStopTargets() ([]menubarTargetProcess, error) {
-	out, err := exec.Command("ps", "-axo", "pid=,command=").Output()
+	out, err := syscmd.Output("ps", "-axo", "pid=,command=")
 	if err != nil {
 		return nil, err
 	}

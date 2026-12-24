@@ -2,6 +2,14 @@
 
 This page covers core commands and operational configuration for `one-click-ai-tools`.
 
+## Feedback logs
+
+`oct feedback --to file` saves a local ZIP for inspection. Collection is limited to
+`oct-run.log`, `oct-run.log.1`, `agent-update.log`, `session-refresh.log` and `menubar.log`
+in `~/.oct/logs`. A line cut by the size limit is dropped. Common sensitive patterns
+are masked in recorded errors and again when collecting logs. Review the archive
+before sharing it. The message itself is included as written. Use `--no-logs` to omit logs.
+
 ## Provider API credentials
 
 | Command | Behavior |
@@ -112,9 +120,12 @@ Notes:
 - Codex usage may include `reset_credits` (unused rate-limit reset credits). In the menubar, the credit badge opens a confirmation before spending one. `oct usage reset-credit --provider codex[:account] --json` lists credits without spending; omit `--json` for an interactive confirmation, or pass `--yes` to spend non-interactively. Spending clears Codex rate-limit windows and cannot be undone.
 - The menubar pins a Codex credit confirmation to the credential that produced the usage card. If it no longer matches, refresh usage and confirm again; no credit is spent on the new account.
 - Hover over the 🎁 badge to see each unused credit’s model scope, usage window, expiry and time remaining. OCT processes using the same Claude OAuth credential share recent results and a 429 backoff without shortening the server's `Retry-After`. The Claude badge shows `~N` and **Last checked** for cached inventory, `?` when unavailable, and `0` for a live confirmed empty inventory. Last-confirmed credits are retained for that credential until a complete inventory supersedes them or their known expiry passes. Hovering never spends a credit; use [Claude Settings → Usage](https://claude.ai/settings/usage) for that.
-- An expired or rejected Codex or Claude OAuth credential can show a clickable **WARN** badge that opens Terminal for re-login. Missing OAuth credentials alone (for example, with an API-key login) and non-authentication warnings do not offer re-login. The menubar blocks another Codex reset-credit spend until the previous attempt and its usage refresh finish.
-- Antigravity reads quota from `agy usage` (agy 1.5.22+) without accessing the keychain directly. `agy usage` exits with "Please sign in" when signed out instead of opening a browser sign-in, so background refreshes never start a login. Older agy releases are not launched; update agy to read Antigravity usage. Successful quota reads are cached for 5 minutes, and live checks pause for 30 minutes after an authentication failure. During that pause, the **WARN** badge remains clickable even when cached quota is available.
-- Click Antigravity's **WARN** badge in the macOS menubar or run `oct usage reconnect antigravity` in a terminal. Oct opens Antigravity's sign-in screen without requiring you to type `/logout`. If a session is still active, `agy` signs it out first; this can also sign out the Antigravity app and IDE extensions that share it. Once signed in, enter `/exit` so the next usage refresh checks the new session without waiting for the backoff.
+- The macOS menubar shows **Re-auth** when a session needs sign-in and oct can find a matching login command for that account. Click it to open Terminal. The next refresh checks the session. Ordinary **WARN** badges stay informational. A missing OAuth file alone, an API key supplied by oct config or the environment, a 403, a rate limit, or a network failure does not trigger re-login.
+- Supported sessions include Codex, Claude Code, Antigravity, Command Code, Cursor (local token), Kimi Code, Grok, and Copilot (GitHub CLI session). OpenCode Go and Z.ai credentials saved by OpenCode use its interactive provider picker. Select the corresponding integration in Terminal. Codex, Kimi and Grok logins use the selected account's home. For API keys managed by oct, use `oct config credential set <provider>`.
+- The menubar blocks another Codex reset-credit spend until the previous attempt and its usage refresh finish.
+- Antigravity reads quota from `agy usage` (agy 1.5.22+) without accessing the keychain directly. `agy usage` exits with "Please sign in" when signed out instead of opening a browser sign-in, so background refreshes never start a login. Older versions only receive a version check; update agy to read Antigravity usage. Successful quota reads are cached for 5 minutes, and live checks pause for 30 minutes after an authentication failure. During that pause, **Re-auth** remains available with agy installed even when oct displays cached quota.
+- When Gemini has 0% weekly quota left and `agy usage` omits or disables its 5h window, oct shows 0% left for 5h without a reset time. The inferred bucket is 100% used in JSON.
+- Click Antigravity's **Re-auth** badge in the macOS menubar or run `oct usage reconnect antigravity` in a terminal. Oct opens the interactive `agy` session without queuing `/logout`. Sign in if prompted. If a session is already active, any account change is up to you and can affect the app and IDE extensions sharing that session. A clean `/exit` clears cached quotas and backoff so the next refresh can verify the session. A failed command preserves the cache.
 - Command Code reads 5h/7d/monthly buckets from the billing API using `COMMAND_CODE_API_KEY` or `~/.commandcode/auth.json`.
 - Kimi Code reads weekly + 5-hour request windows from `api.kimi.com/coding/v1/usages` (`KIMI_CODE_API_KEY`, `~/.kimi-code/credentials/kimi-code.json`, or the rotated `kimi-code-env-*.json` files the current CLI writes; access tokens expire after ~15 minutes and are only refreshed by the kimi CLI itself).
 - Qwen Code has no public usage API; oct counts today's local token-usage records (`~/.qwen/**/usage/token-usage-*.jsonl`) against `qwen_daily_limit` (default 100, this machine only).

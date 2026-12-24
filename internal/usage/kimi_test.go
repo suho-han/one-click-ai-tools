@@ -236,6 +236,9 @@ func TestFetchKimiUsageExpiredEnvFileShortCircuits(t *testing.T) {
 	t.Setenv("OCT_KIMI_USAGE_ENDPOINT", server.URL)
 
 	result := FetchKimiUsage(t.Context())
+	if !result.AuthRequired {
+		t.Fatal("expired Kimi session should offer login")
+	}
 	if called {
 		t.Fatalf("API was called with an expired token; want a local short-circuit")
 	}
@@ -271,5 +274,21 @@ func TestFetchKimiUsageEmptyPayloadIsWarn(t *testing.T) {
 	}
 	if strings.Contains(result.Message, "HTTP") {
 		t.Errorf("message = %q, want no HTTP-error framing", result.Message)
+	}
+}
+
+func TestKimiReauthRotatedTokenSupersedesExpiredStaticFile(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "kimi-code.json"), []byte(`{"access_token":"old","expires_at":1}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, expired := kimiTokenFromCredentials(dir); !expired {
+		t.Fatal("expected an expired static session")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "kimi-code-env-new.json"), []byte(`{"access_token":"new","expires_at":9999999999}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if token, _, expired := kimiTokenFromCredentials(dir); expired || token != "new" {
+		t.Fatal("old static session shadowed the latest login")
 	}
 }
