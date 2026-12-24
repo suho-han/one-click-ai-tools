@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -261,7 +262,7 @@ func TestApplyConfigUpdateAndSavePersistsAccountsForReload(t *testing.T) {
 	}
 	if info, err := os.Stat(configFile); err != nil {
 		t.Fatalf("stat config: %v", err)
-	} else if info.Mode().Perm() != 0o600 {
+	} else if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Fatalf("config mode = %o, want 0600", info.Mode().Perm())
 	}
 
