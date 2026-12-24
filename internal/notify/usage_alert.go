@@ -34,6 +34,8 @@ type alertState struct {
 	LastSent      map[string]time.Time `json:"last_sent"`
 	LastThreshold map[string]float64   `json:"last_threshold,omitempty"`
 	SnoozedUntil  map[string]time.Time `json:"snoozed_until,omitempty"`
+	// LastReset is the window reset time reported when the alert was sent.
+	LastReset map[string]time.Time `json:"last_reset,omitempty"`
 }
 
 type alertHit struct {
@@ -58,9 +60,21 @@ const (
 	DefaultUsageAlertThresholdPercent = 80.0
 	// DefaultUsageAlertCooldownMinutes spaces repeat notifications apart.
 	DefaultUsageAlertCooldownMinutes = 360
+	// cooldownClearMarginPercent is how far below its threshold a window must
+	// fall before the next crossing alerts again, so a value hovering at the
+	// threshold does not alert on every upward crossing.
+	cooldownClearMarginPercent = 5.0
 )
 
 var notifyFn = sendOSNotification
+
+// SetNotifier replaces OS delivery so tests outside this package never send a
+// real notification. The returned func restores the previous notifier.
+func SetNotifier(fn func(title, message string) error) (restore func()) {
+	previous := notifyFn
+	notifyFn = fn
+	return func() { notifyFn = previous }
+}
 
 func MaybeSendUsageAlerts(results []usage.UsageResult, cfg UsageAlertConfig, now time.Time) error {
 	if !cfg.Enabled {
@@ -89,18 +103,35 @@ func MaybeSendUsageAlerts(results []usage.UsageResult, cfg UsageAlertConfig, now
 	cooldown := time.Duration(cfg.CooldownMinutes) * time.Minute
 	var sentAny bool
 	for _, r := range results {
+		if clearDroppedCooldowns(&st, r, cfg) {
+			stateChanged = true
+		}
 		hits := overThresholdKeys(r, cfg)
 		for _, h := range hits {
+			key := cooldownKey(r.Provider, h.Window)
+			// A new window starts once the recorded reset has passed and the
+			// provider reports a later one (stale data keeps naming the old).
+			nextReset, hasNext := parseResetTime(r.BucketResets[h.Window])
+			hasNext = hasNext && nextReset.After(now)
+			if reset, ok := st.LastReset[key]; ok && hasNext && !now.Before(reset) {
+				clearCooldown(&st, key)
+				stateChanged = true
+			}
 			if isSnoozed(st, r.Provider, h.Window, now) {
 				continue
 			}
-			key := strings.ToLower(r.Provider) + ":" + h.Window
 			lastSent, hasSent := st.LastSent[key]
 			lastThreshold := st.LastThreshold[key]
+			// Exhaustion is one more level above any configured threshold, so
+			// reaching 100% alerts once even within the cooldown.
+			level := h.Threshold
+			if h.Value >= 100 {
+				level = 100
+			}
 
 			if hasSent && now.Sub(lastSent) < cooldown {
-				// Allow immediate notification if higher threshold crossed.
-				if h.Threshold <= lastThreshold {
+				// Allow immediate notification if a higher level was reached.
+				if level <= lastThreshold {
 					continue
 				}
 			}
@@ -113,7 +144,12 @@ func MaybeSendUsageAlerts(results []usage.UsageResult, cfg UsageAlertConfig, now
 			msg := fmt.Sprintf("[%s] %s %s usage %.1f%% (threshold %.1f%%)", strings.ToUpper(string(priority)), r.Provider, h.Window, h.Value, h.Threshold)
 			if err := notifyFn("oct usage alert", msg); err == nil {
 				st.LastSent[key] = now
-				st.LastThreshold[key] = h.Threshold
+				st.LastThreshold[key] = level
+				if hasNext {
+					st.LastReset[key] = nextReset
+				} else {
+					delete(st.LastReset, key)
+				}
 				sentAny = true
 			} else {
 				failures = append(failures, fmt.Errorf("notify %s: %w", key, err))
@@ -153,15 +189,21 @@ func normalizeConfig(cfg UsageAlertConfig) UsageAlertConfig {
 
 func overThresholdKeys(r usage.UsageResult, cfg UsageAlertConfig) []alertHit {
 	var hits []alertHit
-	if strings.ToLower(strings.TrimSpace(r.Unit)) != "percent" {
-		return hits
-	}
-
 	collect := func(window string, v float64) {
 		thr := thresholdFor(cfg, r.Provider, window)
 		if v >= thr {
 			hits = append(hits, alertHit{Window: window, Value: v, Threshold: thr})
 		}
+	}
+
+	unit := strings.ToLower(strings.TrimSpace(r.Unit))
+	if unit != "percent" {
+		// Count-based results (Copilot's AIC) carry their percentage only in
+		// the quota bucket; Used and the other buckets are raw amounts.
+		if v, ok := parsePercent(r.Buckets["quota"]); ok {
+			collect("quota", v)
+		}
+		return hits
 	}
 
 	// Most fetchers mirror a bucket (usually "5h") into Used for display.
@@ -188,6 +230,60 @@ func overThresholdKeys(r usage.UsageResult, cfg UsageAlertConfig) []alertHit {
 		}
 	}
 	return hits
+}
+
+// clearDroppedCooldowns forgets the cooldown of every window measured at least
+// cooldownClearMarginPercent below its threshold, so the next crossing alerts again. A missing or unreadable
+// value is not a drop.
+func clearDroppedCooldowns(st *alertState, r usage.UsageResult, cfg UsageAlertConfig) bool {
+	changed := false
+	check := func(window, raw string) {
+		v, ok := parsePercent(raw)
+		key := cooldownKey(r.Provider, window)
+		if _, sent := st.LastSent[key]; sent && ok && v <= thresholdFor(cfg, r.Provider, window)-cooldownClearMarginPercent {
+			clearCooldown(st, key)
+			changed = true
+		}
+	}
+
+	if strings.ToLower(strings.TrimSpace(r.Unit)) != "percent" {
+		check("quota", r.Buckets["quota"])
+		return changed
+	}
+	// Failed and unconfigured rows may carry a placeholder "0" in Used.
+	if r.Status == "" || r.Status == "ok" {
+		check("current", r.Used)
+	}
+	for window, raw := range r.Buckets {
+		check(window, raw)
+	}
+	return changed
+}
+
+func cooldownKey(provider, window string) string {
+	return strings.ToLower(provider) + ":" + window
+}
+
+func clearCooldown(st *alertState, key string) {
+	delete(st.LastSent, key)
+	delete(st.LastThreshold, key)
+	delete(st.LastReset, key)
+}
+
+// parseResetTime reads a UsageResult.BucketResets value: RFC3339 or epoch
+// seconds/milliseconds.
+func parseResetTime(raw string) (time.Time, bool) {
+	raw = strings.TrimSpace(raw)
+	if t, err := time.Parse(time.RFC3339, raw); err == nil {
+		return t, true
+	}
+	if n, err := strconv.ParseInt(raw, 10, 64); err == nil && n > 0 {
+		if n > 10_000_000_000 {
+			return time.UnixMilli(n), true
+		}
+		return time.Unix(n, 0), true
+	}
+	return time.Time{}, false
 }
 
 func thresholdFor(cfg UsageAlertConfig, provider, window string) float64 {
@@ -218,6 +314,11 @@ func thresholdFor(cfg UsageAlertConfig, provider, window string) float64 {
 
 func snoozeKey(provider, window string) string {
 	provider = strings.ToLower(strings.TrimSpace(provider))
+	// Results say "claude-code" where the CLI stores "claude"; one canonical
+	// form makes both meet.
+	if canonical, ok := usage.CanonicalProviderName(provider); ok {
+		provider = canonical
+	}
 	window = strings.ToLower(strings.TrimSpace(window))
 	if provider == "" && window == "" {
 		return "global"
@@ -231,14 +332,39 @@ func snoozeKey(provider, window string) string {
 	return "provider:" + provider + ":window:" + window
 }
 
+// canonicalSnoozeKey rewrites a stored key, which may name the provider in any
+// of its forms, into the form snoozeKey produces.
+func canonicalSnoozeKey(key string) string {
+	rest, ok := strings.CutPrefix(key, "provider:")
+	if !ok {
+		return key
+	}
+	provider, window, _ := strings.Cut(rest, ":window:")
+	return snoozeKey(provider, window)
+}
+
 func isSnoozed(st alertState, provider, window string, now time.Time) bool {
-	keys := []string{snoozeKey(provider, window), snoozeKey(provider, ""), snoozeKey("", window), snoozeKey("", "")}
-	for _, k := range keys {
-		if until, ok := st.SnoozedUntil[k]; ok && now.Before(until) {
+	wanted := map[string]bool{
+		snoozeKey(provider, window): true,
+		snoozeKey(provider, ""):     true,
+		snoozeKey("", window):       true,
+		snoozeKey("", ""):           true,
+	}
+	for k, until := range st.SnoozedUntil {
+		if now.Before(until) && wanted[canonicalSnoozeKey(k)] {
 			return true
 		}
 	}
 	return false
+}
+
+// deleteSnooze removes every stored form of a snooze key.
+func deleteSnooze(st *alertState, key string) {
+	for k := range st.SnoozedUntil {
+		if canonicalSnoozeKey(k) == key {
+			delete(st.SnoozedUntil, k)
+		}
+	}
 }
 
 func cleanupExpiredSnooze(st *alertState, now time.Time) bool {
@@ -265,7 +391,9 @@ func SetSnooze(path, provider, window string, until time.Time) error {
 	if err != nil {
 		return err
 	}
-	st.SnoozedUntil[snoozeKey(provider, window)] = until
+	key := snoozeKey(provider, window)
+	deleteSnooze(&st, key)
+	st.SnoozedUntil[key] = until
 	return saveState(path, st)
 }
 
@@ -277,7 +405,7 @@ func ClearSnooze(path, provider, window string) error {
 	if err != nil {
 		return err
 	}
-	delete(st.SnoozedUntil, snoozeKey(provider, window))
+	deleteSnooze(&st, snoozeKey(provider, window))
 	return saveState(path, st)
 }
 
@@ -323,6 +451,9 @@ func loadState(path string) (alertState, error) {
 	}
 	if st.SnoozedUntil == nil {
 		st.SnoozedUntil = map[string]time.Time{}
+	}
+	if st.LastReset == nil {
+		st.LastReset = map[string]time.Time{}
 	}
 	return st, nil
 }

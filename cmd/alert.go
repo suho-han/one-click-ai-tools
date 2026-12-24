@@ -126,7 +126,14 @@ var alertTestCmd = &cobra.Command{
 		}
 
 		cfg := buildAlertConfigFromViper(true)
-		cfg.StatePath = viper.GetString("usage_alert_state_path")
+		// A synthetic value must neither start nor clear a real cooldown, and a
+		// real one must not swallow the test, so use a throwaway state file.
+		stateDir, err := os.MkdirTemp("", "oct-alert-test-")
+		if err != nil {
+			return fmt.Errorf("alert test failed: %w", err)
+		}
+		defer os.RemoveAll(stateDir)
+		cfg.StatePath = filepath.Join(stateDir, "state.json")
 
 		r := usage.UsageResult{Provider: provider, Unit: "percent", Used: fmt.Sprintf("%.1f", value), Buckets: map[string]string{window: fmt.Sprintf("%.1f", value)}}
 		now := time.Now()
@@ -151,7 +158,7 @@ var alertTestCmd = &cobra.Command{
 
 		priority := alertPriorityLabel(value, threshold)
 		fmt.Fprintf(cmd.OutOrStdout(), "provider=%s window=%s value=%.1f threshold=%.1f priority=%s quiet=%s\n", provider, window, value, threshold, priority, alertQuietDisplay(cfg, now))
-		fmt.Fprintln(cmd.OutOrStdout(), "test executed (notification may be suppressed by cooldown/quiet timer/snooze).")
+		fmt.Fprintln(cmd.OutOrStdout(), "test executed (notification may be suppressed by the quiet timer; cooldown and snooze are not applied).")
 		return nil
 	},
 }
@@ -254,6 +261,8 @@ func setAlertConfigValue(key, val string) error {
 			return err
 		}
 		viper.Set("usage_alert_threshold_percent", f)
+		// A stored thresholds.default is evaluated first, so it has to follow.
+		viper.Set("usage_alert_thresholds.default", f)
 		return nil
 	case "quiet":
 		until, err := alertQuietUntilFromChoice(val)

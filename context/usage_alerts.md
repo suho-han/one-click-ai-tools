@@ -1,6 +1,6 @@
 # Usage Alerts Guide
 
-Updated: 2026-12-12
+Updated: 2026-12-24
 
 When `oct usage --notify` or `usage_alert_enabled=true` is active, `oct` sends OS alerts on threshold breaches.
 
@@ -78,10 +78,14 @@ oct alert snooze clear --provider codex --window 5h
 
 ## Behavior rules
 
-- Priority label: `HIGH` when usage reaches its effective threshold (`NORMAL` otherwise in `oct alert test`).
-- Duplicate alerts are suppressed during the cooldown window. A newly crossed, higher configured threshold can alert during cooldown.
+- Priority label: `HIGH` when usage reaches its effective threshold (`NORMAL` otherwise in `oct alert test`). Sent notifications are `HIGH` at 100%.
+- Duplicate alerts are suppressed during the cooldown. A higher configured threshold can alert during it, and reaching 100% alerts once more.
+- The cooldown is cleared when usage is measured at least 5 percentage points below the threshold, or when the recorded window reset has passed and the provider reports a later one. Failed or missing readings clear nothing.
+- Copilot (AIC quota API) alerts on its `quota` window percentage. The billing-API fallback has no percentage and does not alert.
 - The quiet timer suppresses all alerts while armed; it is a one-shot mute (off/1h/2h/4h/6h/12h) that expires on its own.
-- Snoozes suppress all matching alerts, including values near 100%.
+- Snoozes suppress all matching alerts, including values near 100%. Provider snoozes match any name form (`claude`/`claude-code`, `agy`/`antigravity`, `cursor-agent`/`cursor`). A provider snooze does not cover its `<provider>:<account>` rows.
+- `alert config set threshold_percent` (and editing that row in `oct alert`) also sets `thresholds.default`; per-window and per-provider thresholds still win. `config update` payloads follow the same rule unless they also send `thresholds.default`, which then wins. In a hand-edited file, `usage_alert_thresholds.default` overrides `usage_alert_threshold_percent`.
+- `oct alert test` sends a real notification but uses a throwaway state: cooldowns and snoozes are neither applied nor changed. The quiet timer still applies.
 - State file: `~/.oct/state/usage-alert-state.json`
 
 ## Related docs

@@ -134,6 +134,9 @@ func applyConfigAlertUpdate(alert configAlertUpdate) {
 	}
 	if alert.ThresholdPercent != nil {
 		viper.Set("usage_alert_threshold_percent", *alert.ThresholdPercent)
+		// As in setAlertConfigValue, the default follows; an explicit
+		// thresholds.default in the same payload overrides it below.
+		viper.Set("usage_alert_thresholds.default", *alert.ThresholdPercent)
 	}
 	if alert.CooldownMinutes != nil {
 		viper.Set("usage_alert_cooldown_minutes", *alert.CooldownMinutes)

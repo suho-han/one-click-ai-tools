@@ -250,7 +250,6 @@ func initConfig() {
 	viper.SetDefault("usage_alert_threshold_percent", notify.DefaultUsageAlertThresholdPercent)
 	viper.SetDefault("usage_alert_cooldown_minutes", notify.DefaultUsageAlertCooldownMinutes)
 	viper.SetDefault("usage_alert_quiet_until", "")
-	viper.SetDefault("usage_alert_thresholds", map[string]float64{"default": notify.DefaultUsageAlertThresholdPercent})
 	viper.SetDefault("session_refresh_enabled", false)
 	viper.SetDefault("session_refresh_interval", "daily")
 	viper.SetDefault("session_refresh_hour", schedule.DefaultHour)
