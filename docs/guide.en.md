@@ -10,7 +10,7 @@ macOS/Linux:
 curl -fsSL https://raw.githubusercontent.com/suho-han/one-click-ai-tools/main/scripts/install.sh | sh
 ```
 
-Installs the matching release binary to `~/.local/bin/oct` after checksum verification. From a terminal it then runs `oct config` → the menubar helper (macOS) → `oct -h`, and adds `~/.local/bin` to your shell rc file once if it is not on PATH.
+Installs the matching release binary to `~/.local/bin/oct` after checksum verification. From a terminal it then runs `oct config` → the menubar helper (macOS) → `oct -h`, and adds `~/.local/bin` to your shell rc file once if it is not on PATH. At the end it asks whether to star the repository (default N): with an authenticated `gh` CLI it stars via the GitHub API, otherwise it opens the repository page. Set `OCT_INSTALL_ASK_STAR=0` to skip the prompt.
 
 Windows (PowerShell):
 

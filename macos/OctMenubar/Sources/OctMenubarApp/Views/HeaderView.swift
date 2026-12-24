@@ -23,6 +23,14 @@ struct HeaderView: View {
                 Text(Self.versionLabel)
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.secondary)
+                Link(destination: ProjectLinks.repository) {
+                    Image(systemName: "star")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help("Star one-click-ai-tools on GitHub")
+                .accessibilityLabel("Star one-click-ai-tools on GitHub")
                 if let update = releaseMonitor.availableUpdate {
                     updateButton(update)
                 }
