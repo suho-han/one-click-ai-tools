@@ -37,6 +37,7 @@ var rootCmd = &cobra.Command{
 // runCLI runs the root command with explicit streams and returns the process
 // exit code, keeping error output on the same stderr the caller can observe.
 func runCLI(args []string, stdout, stderr io.Writer) int {
+	installArgsValidation()
 	rootCmd.SetOut(stdout)
 	rootCmd.SetErr(stderr)
 	rootCmd.SetArgs(args)

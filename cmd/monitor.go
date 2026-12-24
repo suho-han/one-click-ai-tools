@@ -3,6 +3,7 @@ package cmd
 import (
 	"fmt"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -43,6 +44,9 @@ one-shot text: no screen clearing and no control hints.`,
 		top, _ := cmd.Flags().GetInt("top")
 		compact, _ := cmd.Flags().GetBool("compact")
 
+		if err := validateMonitorSortBy(sortBy); err != nil {
+			return err
+		}
 		if interval <= 0 {
 			interval = 30 * time.Second
 		}
@@ -274,6 +278,17 @@ func isTruthyEnv(v string) bool {
 // monitor rows and statusline renderers can never disagree on thresholds.
 func usageSeverity(r usage.UsageResult) string {
 	return usage.UsageSeverity(r)
+}
+
+// monitorSortKeys are the values --sort-by accepts, matched by sortMonitorResults.
+var monitorSortKeys = []string{"provider", "used", "5h", "7d", "1m"}
+
+func validateMonitorSortBy(sortBy string) error {
+	k := strings.ToLower(strings.TrimSpace(sortBy))
+	if k == "" || slices.Contains(monitorSortKeys, k) {
+		return nil
+	}
+	return fmt.Errorf("invalid --sort-by value %q (accepted: %s)", sortBy, strings.Join(monitorSortKeys, ", "))
 }
 
 func sortMonitorResults(results []usage.UsageResult, sortBy string, desc bool) []usage.UsageResult {
