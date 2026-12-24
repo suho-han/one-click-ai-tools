@@ -82,6 +82,10 @@ struct SettingsView: View {
                 onUpdateProvider: { binaryName in
                     Task { await configurationStore.runAgentUpdateNow(installMissing: false, onlyBinary: binaryName) }
                 },
+                onReconnectAccount: { account in
+                    Task { await configurationStore.reconnectAccount(account) }
+                },
+                savedAccounts: configurationStore.snapshot?.accounts ?? [],
                 onDismissFailureReport: {
                     configurationStore.dismissFailureReport()
                 },

@@ -149,6 +149,19 @@ final class ConfigurationStore: ObservableObject {
         feedback = .informational("Reverted to the last loaded configuration.")
     }
 
+    /// Opens Terminal to re-run the login command for one registered account,
+    /// mirroring the menu bar's Re-auth action. The CLI resolves the account
+    /// from the saved config, so callers trigger this from saved rows rather
+    /// than uncommitted draft edits.
+    func reconnectAccount(_ account: ConfigAccount) async {
+        do {
+            try await service.reconnectInTerminal(provider: account.label)
+            feedback = .informational("Opened Terminal to reconnect \(account.label).")
+        } catch {
+            feedback = .error("Failed to reconnect \(account.label): \(error.localizedDescription)")
+        }
+    }
+
     /// Reads the launch-at-login registration. Kept out of loadDraft so a
     /// CLI without daemon support cannot fail the whole configuration load.
     func loadMenubarDaemonState() async {
