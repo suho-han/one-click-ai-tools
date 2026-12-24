@@ -444,6 +444,9 @@ func printPlans(w io.Writer, plans []Plan) {
 		}
 		fmt.Fprintf(w, "  package: %s\n", plan.Tool.Package)
 		fmt.Fprintf(w, "  command: %s\n", strings.Join(plan.InstallCommand, " "))
+		if _, ok := plan.Manager.remoteScript(); ok {
+			fmt.Fprintln(w, "  remote script: downloads and executes")
+		}
 	}
 }
 

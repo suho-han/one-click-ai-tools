@@ -45,6 +45,29 @@ var npmFreeInstallScripts = map[Manager]string{
 	OpenCodeInstaller: "https://opencode.ai/install",
 }
 
+// httpsOnlyCurl starts every curl whose output is piped into a shell: the
+// request and any redirect must stay on https, with TLS 1.2 or newer.
+const httpsOnlyCurl = "curl --proto '=https' --proto-redir '=https' --tlsv1.2"
+
+func curlToBash(flags, url string) string {
+	return httpsOnlyCurl + " " + flags + " " + url + " | bash"
+}
+
+// remoteScript returns the shell pipeline of a manager that downloads a vendor
+// script and executes it; ok is false for every other manager.
+func (m Manager) remoteScript() (pipeline string, ok bool) {
+	switch m {
+	case CursorAgent:
+		return curlToBash("-fsS", "https://cursor.com/install"), true
+	case AntigravityInstaller:
+		return curlToBash("-fsSL", "https://antigravity.google/cli/install.sh"), true
+	}
+	if url, ok := npmFreeInstallScripts[m]; ok {
+		return curlToBash("-fsSL", url), true
+	}
+	return "", false
+}
+
 // npmFreeInstallerManagers maps the normalized binary names of tools that
 // publish an official standalone install script, used when the default npm
 // install cannot run because npm itself is missing. Tools absent from this
@@ -202,6 +225,9 @@ func (m Manager) InstallCommand(t Tool) *exec.Cmd {
 }
 
 func (m Manager) InstallCommandCtx(ctx context.Context, t Tool) *exec.Cmd {
+	if pipeline, ok := m.remoteScript(); ok {
+		return commandContextWithEnv(ctx, "bash", "-o", "pipefail", "-c", pipeline)
+	}
 	switch m {
 	case ClaudeNative:
 		return commandContextWithEnv(ctx, firstAvailableBinary(t), "update")
@@ -209,14 +235,8 @@ func (m Manager) InstallCommandCtx(ctx context.Context, t Tool) *exec.Cmd {
 		return commandContextWithEnv(ctx, firstAvailableBinary(t), "upgrade")
 	case CopilotNative:
 		return commandContextWithEnv(ctx, firstAvailableBinary(t), "update")
-	case CursorAgent:
-		return commandContextWithEnv(ctx, "bash", "-o", "pipefail", "-c", "curl https://cursor.com/install -fsS | bash")
 	case AntigravityUpdater:
 		return commandContextWithEnv(ctx, firstAvailableBinary(t), "update")
-	case AntigravityInstaller:
-		return commandContextWithEnv(ctx, "bash", "-o", "pipefail", "-c", "curl -fsSL https://antigravity.google/cli/install.sh | bash")
-	case ClaudeInstaller, CodexInstaller, CopilotInstaller, KimiInstaller, QwenInstaller, OpenCodeInstaller:
-		return commandContextWithEnv(ctx, "bash", "-o", "pipefail", "-c", "curl -fsSL "+npmFreeInstallScripts[m]+" | bash")
 	case Brew:
 		return commandContextWithEnv(ctx, "brew", "upgrade", t.BrewTarget())
 	case Pnpm:

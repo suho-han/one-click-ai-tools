@@ -1,11 +1,17 @@
 package update
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -226,6 +232,86 @@ func TestCopilotNativeInstallCommand(t *testing.T) {
 	cmd := CopilotNative.InstallCommand(Tool{BinaryName: "copilot"})
 	if len(cmd.Args) != 2 || commandBase(cmd.Args[0]) != "copilot" || cmd.Args[1] != "update" {
 		t.Fatalf("CopilotNative.InstallCommand args = %v, want [copilot update]", cmd.Args)
+	}
+}
+
+// hardenedCurl is the prefix every curl that feeds a shell must start with: no
+// plain http on the first request or on any redirect, and TLS 1.2 or newer.
+const hardenedCurl = "curl --proto '=https' --proto-redir '=https' --tlsv1.2 "
+
+var wantInstallerScripts = map[Manager]string{
+	CursorAgent:          hardenedCurl + "-fsS https://cursor.com/install | bash",
+	AntigravityInstaller: hardenedCurl + "-fsSL https://antigravity.google/cli/install.sh | bash",
+	ClaudeInstaller:      hardenedCurl + "-fsSL https://claude.ai/install.sh | bash",
+	CodexInstaller:       hardenedCurl + "-fsSL https://github.com/openai/codex/releases/latest/download/install.sh | bash",
+	CopilotInstaller:     hardenedCurl + "-fsSL https://gh.io/copilot-install | bash",
+	KimiInstaller:        hardenedCurl + "-fsSL https://code.kimi.com/kimi-code/install.sh | bash",
+	QwenInstaller:        hardenedCurl + "-fsSL https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com/installation/install-qwen-standalone.sh | bash",
+	OpenCodeInstaller:    hardenedCurl + "-fsSL https://opencode.ai/install | bash",
+}
+
+func TestScriptInstallerCommands(t *testing.T) {
+	for manager, script := range wantInstallerScripts {
+		cmd := manager.InstallCommand(Tool{})
+		want := []string{"-o", "pipefail", "-c", script}
+		if base := commandBase(cmd.Args[0]); base != "bash" || !slices.Equal(cmd.Args[1:], want) {
+			t.Errorf("%s command = %q %q, want bash %q", manager, base, cmd.Args[1:], want)
+		}
+	}
+}
+
+// declaredManagers reads the Manager constants from the package source, so a
+// newly added manager is covered without being listed here by hand.
+func declaredManagers(t *testing.T) []Manager {
+	t.Helper()
+	file, err := parser.ParseFile(token.NewFileSet(), "manager.go", nil, 0)
+	if err != nil {
+		t.Fatalf("parse manager.go: %v", err)
+	}
+	var managers []Manager
+	ast.Inspect(file, func(n ast.Node) bool {
+		spec, ok := n.(*ast.ValueSpec)
+		if !ok {
+			return true
+		}
+		if ident, ok := spec.Type.(*ast.Ident); !ok || ident.Name != "Manager" {
+			return true
+		}
+		for _, value := range spec.Values {
+			if lit, ok := value.(*ast.BasicLit); ok {
+				name, err := strconv.Unquote(lit.Value)
+				if err != nil {
+					t.Fatalf("unquote %s: %v", lit.Value, err)
+				}
+				managers = append(managers, Manager(name))
+			}
+		}
+		return true
+	})
+	if !slices.Contains(managers, Npm) || !slices.Contains(managers, OpenCodeInstaller) {
+		t.Fatalf("manager constants not found in manager.go: %v", managers)
+	}
+	return managers
+}
+
+func TestEveryCurlCommandIsHardenedAndLabeled(t *testing.T) {
+	reset := stubManagerDetection(t)
+	defer reset()
+
+	for _, manager := range declaredManagers(t) {
+		cmd := manager.InstallCommand(Tool{Package: "pkg", BinaryName: "tool"})
+		line := strings.Join(cmd.Args, " ")
+		curls := strings.Count(line, "curl ")
+		if hardened := strings.Count(line, hardenedCurl); hardened != curls {
+			t.Errorf("%s runs curl without the https-only flags: %q", manager, line)
+		}
+
+		var out bytes.Buffer
+		printPlans(&out, []Plan{{Tool: Tool{Name: "Fake"}, Manager: manager, InstallCommand: cmd.Args}})
+		labeled := strings.Contains(out.String(), "  remote script: downloads and executes\n")
+		if labeled != (curls > 0) {
+			t.Errorf("%s remote script label = %v, want %v:\n%s", manager, labeled, curls > 0, out.String())
+		}
 	}
 }
 
