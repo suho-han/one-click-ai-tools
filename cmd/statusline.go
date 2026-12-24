@@ -306,6 +306,7 @@ func statuslineDefaultDir(target, goos string) (string, error) {
 		if fi, err := os.Stat(custom); err == nil && fi.IsDir() {
 			return filepath.Join(custom, "plugins", "oct"), nil
 		}
+		//lint:ignore ST1005 the message starts with a product name
 		return "", fmt.Errorf("Oh My Zsh was not detected; pass --dir (e.g. --dir ~/.config/oct/zsh). `oct statusline config zsh` still prints a manual snippet")
 	case "swiftbar":
 		if goos != "darwin" {

@@ -224,7 +224,7 @@ func IssueBody(b *Bundle, limit int, zipPath string) string {
 			break
 		}
 		content := tailUTF8(strings.TrimRight(l.Content, "\n"), per)
-		content = strings.ReplaceAll(content, "```", "``​`")
+		content = strings.ReplaceAll(content, "```", "``\u200b`")
 		fmt.Fprintf(&logs, "\n<details><summary>%s</summary>\n\n```text\n%s\n```\n</details>\n", l.Name, content)
 	}
 	return truncateUTF8(out+logs.String(), limit)
