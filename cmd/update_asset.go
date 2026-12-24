@@ -18,6 +18,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/suho-han/one-click-ai-tools/internal/execenv"
 )
 
 func releaseAssetFor(goos, goarch, tag string) (releaseAsset, error) {
@@ -76,10 +78,11 @@ func installMenubarHelperFromArchive(archivePath, extractDir, octPath string) er
 	return err
 }
 
-func installReleaseAsset(ctx context.Context, repo string, asset releaseAsset) error {
+func installReleaseAsset(ctx context.Context, repo string, asset releaseAsset) (attestationOutcome, error) {
+	var outcome attestationOutcome
 	tmpDir, err := os.MkdirTemp("", "oct-update-*")
 	if err != nil {
-		return err
+		return outcome, err
 	}
 	defer os.RemoveAll(tmpDir)
 
@@ -88,37 +91,38 @@ func installReleaseAsset(ctx context.Context, repo string, asset releaseAsset) e
 	err = downloadReleaseFile(downloadCtx, asset.URL, archivePath)
 	cancelDownload()
 	if err != nil {
-		return err
+		return outcome, err
 	}
 
 	if err := verifyReleaseAssetChecksum(ctx, repo, asset, archivePath); err != nil {
-		return err
+		return outcome, err
 	}
-	if err := verifyReleaseAttestation(ctx, repo, archivePath); err != nil {
-		return err
+	outcome, err = verifyReleaseAttestation(ctx, repo, archivePath)
+	if err != nil {
+		return outcome, err
 	}
 
 	extractDir := filepath.Join(tmpDir, "extract")
 	if err := os.MkdirAll(extractDir, 0o755); err != nil {
-		return err
+		return outcome, err
 	}
 	if strings.HasSuffix(asset.Name, ".zip") {
 		if err := extractZipBinary(archivePath, extractDir, executableName()); err != nil {
-			return err
+			return outcome, err
 		}
 	} else {
 		if err := extractTarGzBinary(archivePath, extractDir, executableName()); err != nil {
-			return err
+			return outcome, err
 		}
 	}
 
 	binaryPath := filepath.Join(extractDir, executableName())
 	targetPath, err := currentExecutablePath()
 	if err != nil {
-		return err
+		return outcome, err
 	}
 	if err := replaceExecutable(binaryPath, targetPath); err != nil {
-		return err
+		return outcome, err
 	}
 	// The oct replacement above is the critical step and has already
 	// succeeded; a helper install failure from here on must not fail the
@@ -126,7 +130,7 @@ func installReleaseAsset(ctx context.Context, repo string, asset releaseAsset) e
 	if err := installMenubarHelperFromArchive(archivePath, extractDir, targetPath); err != nil {
 		fmt.Fprintf(os.Stderr, "warning: menubar helper not updated: %v\n", err)
 	}
-	return nil
+	return outcome, nil
 }
 
 func downloadReleaseFile(ctx context.Context, url, dest string) error {
@@ -194,9 +198,41 @@ func verifyReleaseAssetChecksum(ctx context.Context, repo string, asset releaseA
 // `gh attestation` command; it is a skip condition, not a verification failure.
 var errAttestationUnsupported = errors.New("gh CLI predates attestation support")
 
+// errAttestationUnauthenticated marks a gh CLI that cannot authenticate, so
+// nothing was verified; it is also a skip condition.
+var errAttestationUnauthenticated = errors.New("gh is not logged in")
+
+// ghExitAuthRequired is gh's documented exit status for a command that needs
+// authentication (`gh help exit-codes`).
+const ghExitAuthRequired = 4
+
+// ghCannotAuthenticate reports whether gh failed for lack of a usable login:
+// no credentials (exit status 4), or a rejected token, which exits 1 and needs
+// both the 401 response and the login hint to match. Verification and network
+// failures match neither.
+func ghCannotAuthenticate(runErr error, stderr string) bool {
+	var exitErr *exec.ExitError
+	if errors.As(runErr, &exitErr) && exitErr.ExitCode() == ghExitAuthRequired {
+		return true
+	}
+	msg := strings.ToLower(stderr)
+	return strings.Contains(msg, "http 401: bad credentials") && strings.Contains(msg, "gh auth login")
+}
+
+// ghStderrSummary folds gh's stderr into one bounded line. Long output keeps
+// both ends, since the reason may lead or trail the noise.
+func ghStderrSummary(stderr string) string {
+	const head, tail = 200, 300
+	line := []rune(strings.Join(strings.Fields(stderr), " "))
+	if len(line) > head+tail {
+		return string(line[:head]) + " ... " + string(line[len(line)-tail:])
+	}
+	return string(line)
+}
+
 var (
 	// Seams so tests can fake the gh lookup and the verification subprocess.
-	attestationGhLookup  = func() (string, error) { return exec.LookPath("gh") }
+	attestationGhLookup  = func() (string, error) { return execenv.LookPath("gh") }
 	runAttestationVerify = func(ctx context.Context, ghPath, artifactPath, repo string) error {
 		ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 		defer cancel()
@@ -206,9 +242,15 @@ var (
 		cmd.Stdout = io.Discard
 		cmd.Stderr = &stderr
 		if err := cmd.Run(); err != nil {
+			if ghCannotAuthenticate(err, stderr.String()) {
+				return errAttestationUnauthenticated
+			}
 			msg := strings.ToLower(stderr.String())
 			if strings.Contains(msg, "unknown command") || strings.Contains(msg, "did you mean") {
 				return errAttestationUnsupported
+			}
+			if detail := ghStderrSummary(stderr.String()); detail != "" {
+				return fmt.Errorf("%w: %s", err, detail)
 			}
 			return err
 		}
@@ -216,20 +258,45 @@ var (
 	}
 )
 
+type attestationState string
+
+const (
+	attestationVerified attestationState = "verified"
+	attestationSkipped  attestationState = "skipped"
+	attestationDisabled attestationState = "disabled"
+)
+
+// attestationOutcome records how provenance was handled for an install that
+// was allowed to proceed. reason is empty when verified.
+type attestationOutcome struct {
+	state  attestationState
+	reason string
+}
+
+// summary is the line shown with the update result. It goes to stdout because
+// the menubar's update dialog shows stdout only.
+func (o attestationOutcome) summary() string {
+	if o.state == attestationVerified {
+		return "Provenance: verified (GitHub artifact attestation)"
+	}
+	return fmt.Sprintf("Provenance: %s (%s); only the SHA-256 checksum was verified", o.state, o.reason)
+}
+
 // verifyReleaseAttestation adds a Sigstore provenance check on top of the
 // checksum: it proves the artifact was built by this repository's GitHub
 // Actions, not merely that the download matches what was published (a
 // checksum proves nothing when the release itself is compromised).
 //
 // Full verification needs the gh CLI, which is not a runtime dependency of
-// oct, so a missing or too-old gh is a skip with a warning -- unless
+// oct, so a missing, too-old or logged-out gh is a skip with a warning -- unless
 // OCT_UPDATE_REQUIRE_ATTESTATION=1 turns the skip into an error, or
-// OCT_UPDATE_SKIP_ATTESTATION=1 silences it entirely. An actual verification
-// failure always aborts the install.
-func verifyReleaseAttestation(ctx context.Context, repo, artifactPath string) error {
+// OCT_UPDATE_SKIP_ATTESTATION=1 disables the check. An actual verification
+// failure always aborts the install. The returned outcome says which of these
+// happened and is meaningful only when the error is nil.
+func verifyReleaseAttestation(ctx context.Context, repo, artifactPath string) (attestationOutcome, error) {
 	if os.Getenv("OCT_UPDATE_SKIP_ATTESTATION") == "1" {
 		fmt.Fprintln(os.Stderr, "warning: artifact attestation verification skipped (OCT_UPDATE_SKIP_ATTESTATION=1)")
-		return nil
+		return attestationOutcome{attestationDisabled, "OCT_UPDATE_SKIP_ATTESTATION=1"}, nil
 	}
 	ghPath, err := attestationGhLookup()
 	if err != nil {
@@ -239,18 +306,21 @@ func verifyReleaseAttestation(ctx context.Context, repo, artifactPath string) er
 		if errors.Is(err, errAttestationUnsupported) {
 			return skipReleaseAttestation("installed gh CLI predates attestation support")
 		}
-		return fmt.Errorf("artifact attestation verification failed for %s: %w (set OCT_UPDATE_SKIP_ATTESTATION=1 to override)",
+		if errors.Is(err, errAttestationUnauthenticated) {
+			return skipReleaseAttestation(errAttestationUnauthenticated.Error())
+		}
+		return attestationOutcome{}, fmt.Errorf("artifact attestation verification failed for %s: %w (set OCT_UPDATE_SKIP_ATTESTATION=1 to override)",
 			filepath.Base(artifactPath), err)
 	}
-	return nil
+	return attestationOutcome{state: attestationVerified}, nil
 }
 
-func skipReleaseAttestation(reason string) error {
+func skipReleaseAttestation(reason string) (attestationOutcome, error) {
 	if os.Getenv("OCT_UPDATE_REQUIRE_ATTESTATION") == "1" {
-		return fmt.Errorf("attestation verification required (OCT_UPDATE_REQUIRE_ATTESTATION=1) but unavailable: %s", reason)
+		return attestationOutcome{}, fmt.Errorf("attestation verification required (OCT_UPDATE_REQUIRE_ATTESTATION=1) but unavailable: %s", reason)
 	}
 	fmt.Fprintf(os.Stderr, "warning: skipping artifact attestation verification (%s); continuing with SHA-256 checksum verification only\n", reason)
-	return nil
+	return attestationOutcome{attestationSkipped, reason}, nil
 }
 
 func checksumForAsset(checksums, assetName string) string {

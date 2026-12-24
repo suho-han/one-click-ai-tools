@@ -153,10 +153,12 @@ func runSelfUpdate(cmd *cobra.Command, opts selfUpdateOptions) error {
 	if err != nil {
 		return err
 	}
-	if err := installReleaseAsset(cmd.Context(), selfUpdateRepo, asset); err != nil {
+	provenance, err := installReleaseAsset(cmd.Context(), selfUpdateRepo, asset)
+	if err != nil {
 		return err
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "oct updated successfully to %s.\n", latest)
+	fmt.Fprintln(cmd.OutOrStdout(), provenance.summary())
 	maybeRestartMenubarAfterUpdate(cmd, opts)
 	return nil
 }
