@@ -131,7 +131,8 @@ func ConsumeCodexResetCredit(ctx context.Context, home, target, redeemRequestID 
 
 	// Single attempt on purpose: a retry after an ambiguous timeout could
 	// spend a second credit before the first response lands.
-	client := &http.Client{Timeout: 20 * time.Second}
+	// Same redirect policy as the shared client: never follow https to http.
+	client := &http.Client{Timeout: 20 * time.Second, CheckRedirect: netclient.DefaultClient.HTTPClient.CheckRedirect}
 	resp, err := client.Do(req)
 	if err != nil {
 		return CodexConsumeResult{}, fmt.Errorf("consume request failed (credit not spent unless it actually landed; re-check available credits): %w", err)
