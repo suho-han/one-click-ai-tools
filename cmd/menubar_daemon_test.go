@@ -305,3 +305,94 @@ func TestMenubarDefaultCommandFallsBackToLegacyWithoutHelper(t *testing.T) {
 		t.Fatalf("output = %q, want the install-helper pointer", out.String())
 	}
 }
+
+// TestMenubarDaemonRegistersInstalledHelperOnly pins that nothing found
+// through the current directory or a source tree reaches the LaunchAgent, even
+// with the developer opt-in set.
+func TestMenubarDaemonRegistersInstalledHelperOnly(t *testing.T) {
+	sourceBuild := filepath.Join("macos", "OctMenubar", ".build", "release", stableHelperName)
+	cases := []struct {
+		name string
+		env  func(root string) map[string]string
+	}{
+		{"default", func(string) map[string]string { return nil }},
+		{"dev opt-in", func(string) map[string]string { return map[string]string{"OCT_MENUBAR_DEV": "1"} }},
+		{"relative PATH", func(string) map[string]string { return map[string]string{"PATH": "."} }},
+		{"relative override", func(string) map[string]string {
+			return map[string]string{"OCT_MENUBAR_HELPER_PATH": stableHelperName}
+		}},
+		{"source-tree override", func(root string) map[string]string {
+			return map[string]string{"OCT_MENUBAR_HELPER_PATH": filepath.Join(root, sourceBuild)}
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			stubMenubarTrack(t, "0.1.6")
+			enabled, installed, _ := stubDaemonSeams(t)
+			root := chdirSourceCheckout(t, "")
+			t.Setenv("HOME", t.TempDir())
+			t.Setenv("PATH", "")
+			t.Setenv("OCT_MENUBAR_DEV", "")
+			t.Setenv("OCT_MENUBAR_HELPER_PATH", "")
+			for key, value := range tc.env(root) {
+				t.Setenv(key, value)
+			}
+
+			err := enableMenubarDaemon(&bytes.Buffer{})
+			if err == nil || !strings.Contains(err.Error(), "oct menubar install-helper") || !strings.Contains(err.Error(), "OCT_MENUBAR_DEV=1") {
+				t.Errorf("error = %v, want install guidance naming the dev switch", err)
+			}
+			if len(*enabled) != 0 || len(*installed) != 0 {
+				t.Errorf("registered a CWD-derived helper: enabled %v, installed %v", *enabled, *installed)
+			}
+		})
+	}
+}
+
+func TestMenubarDaemonDevOptInStillRegistersInstalledHelper(t *testing.T) {
+	stubMenubarTrack(t, "0.1.6")
+	enabled, _, _ := stubDaemonSeams(t)
+	chdirSourceCheckout(t, "")
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("PATH", "")
+	t.Setenv("OCT_MENUBAR_HELPER_PATH", "")
+	t.Setenv("OCT_MENUBAR_DEV", "1")
+	want := menubarHelperBundleExecutable(filepath.Join(home, ".local", "bin"), stableHelperName)
+	writeFakeHelper(t, want, "INSTALLED")
+
+	if err := enableMenubarDaemon(&bytes.Buffer{}); err != nil {
+		t.Fatalf("enableMenubarDaemon: %v", err)
+	}
+	if len(*enabled) != 1 || (*enabled)[0].ProgramArguments[0] != want {
+		t.Fatalf("enabled = %v, want only the installed helper %q", *enabled, want)
+	}
+}
+
+// The opt-in launches the source-tree helper detached: no registration, and
+// the single-instance check runs because launchd is not there to do it.
+func TestMenubarDefaultCommandDevHelperIsNotRegistered(t *testing.T) {
+	stubMenubarTrack(t, "0.1.6")
+	enabled, installed, _ := stubDaemonSeams(t)
+	chdirSourceCheckout(t, "")
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("PATH", "")
+	t.Setenv("OCT_MENUBAR_HELPER_PATH", "")
+	t.Setenv("OCT_MENUBAR_DEV", "1")
+	origDetached := startMenubarDetachedCommand
+	detachedCalls := 0
+	startMenubarDetachedCommand = func() error { detachedCalls++; return nil }
+	t.Cleanup(func() { startMenubarDetachedCommand = origDetached })
+
+	var out bytes.Buffer
+	menubarCmd.SetOut(&out)
+	if err := runMenubarDefaultCommand(menubarCmd); err != nil {
+		t.Fatalf("runMenubarDefaultCommand: %v", err)
+	}
+	if detachedCalls != 1 || len(*enabled) != 0 || len(*installed) != 0 {
+		t.Fatalf("detached = %d, enabled = %v, installed = %v; want one detached start and no registration", detachedCalls, *enabled, *installed)
+	}
+	if strings.Contains(out.String(), "legacy") || !strings.Contains(out.String(), "not registered") {
+		t.Fatalf("output = %q, want the not-registered note without a legacy warning", out.String())
+	}
+}

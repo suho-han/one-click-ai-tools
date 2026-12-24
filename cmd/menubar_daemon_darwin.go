@@ -102,28 +102,51 @@ func refreshMenubarDaemonProgram(helperPath string) error {
 	return installLaunchItemCmd(item)
 }
 
-// resolveInstalledMenubarHelper locates the Swift helper the same way a
-// real launch would, so the daemon registration always launches exactly
-// what `oct menubar` would have launched.
+// resolveInstalledMenubarHelper locates the Swift helper to persist in the
+// LaunchAgent. Unlike a direct launch it ignores the working directory and the
+// developer opt-in, and rejects a relative or source-tree path however it was
+// found, so a checkout's binary never becomes a login item.
 func resolveInstalledMenubarHelper() (string, error) {
 	octPath, err := os.Executable()
 	if err != nil {
 		return "", fmt.Errorf("resolve oct path: %w", err)
 	}
-	workingDir, _ := os.Getwd()
-	helperPath, _ := resolveMenubarHelperPath(menubarEnvironmentMap(), octPath, workingDir)
+	env := menubarEnvironmentMap()
+	delete(env, menubarDevEnvKey)
+	helperPath, _ := resolveMenubarHelperPath(env, octPath, "")
 	if helperPath == "" {
-		return "", errors.New("no installed menubar helper found; build and install it first with 'oct menubar install-helper' (see 'oct menubar doctor')")
+		return "", errors.New("no installed menubar helper found; " + menubarHelperInstallHint)
+	}
+	if !filepath.IsAbs(helperPath) || strings.Contains(helperPath, "/macos/OctMenubar/.build/") {
+		return "", fmt.Errorf("menubar helper %s is not an installed helper, so it cannot start at login; %s", helperPath, menubarHelperInstallHint)
 	}
 	return helperPath, nil
 }
 
 // runMenubarDefaultCommand is bare `oct menubar`: register launch-at-login
 // and start the menubar now via launchd. Without an installed Swift helper
-// there is nothing to register, so the legacy detached menubar takes over
-// and the user is pointed at install-helper.
+// there is nothing to register: a helper only a direct launch may use (see
+// resolveInstalledMenubarHelper) starts detached, else the legacy detached
+// menubar takes over and the user is pointed at install-helper.
 func runMenubarDefaultCommand(cmd *cobra.Command) error {
 	if _, err := resolveInstalledMenubarHelper(); err != nil {
+		octPath, _ := os.Executable()
+		workingDir, _ := os.Getwd()
+		if launch, _ := resolveMenubarHelperLaunch(menubarEnvironmentMap(), octPath, workingDir); launch.Executable != "" {
+			proceed, err := handleExistingMenubarInstance(cmd)
+			if err != nil {
+				return err
+			}
+			if !proceed {
+				fmt.Fprintln(cmd.OutOrStdout(), "keeping the running menubar instance")
+				return nil
+			}
+			if err := startMenubarDetachedCommand(); err != nil {
+				return fmt.Errorf("menubar start failed: %w", err)
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "menubar started (%s); not registered to start at login\n", launch.Executable)
+			return nil
+		}
 		warnLegacyMenubarFallback(cmd.OutOrStdout())
 		if err := startMenubarDetachedCommand(); err != nil {
 			return fmt.Errorf("menubar start failed: %w", err)

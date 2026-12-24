@@ -23,7 +23,7 @@ var menubarDaemonJSON bool
 // menubar looked different from the documented one. It lives outside the
 // darwin-tagged files so the cross-platform test matrix can pin its wording.
 func warnLegacyMenubarFallback(w io.Writer) {
-	fmt.Fprintln(w, "oct: Swift menubar helper not found; falling back to the legacy menubar. Build it with 'oct menubar build-helper' or install it with 'oct menubar install-helper' (see 'oct menubar doctor').")
+	fmt.Fprintln(w, "oct: Swift menubar helper not found; falling back to the legacy menubar; "+menubarHelperInstallHint+". See 'oct menubar doctor'.")
 }
 
 var (

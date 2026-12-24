@@ -24,6 +24,18 @@ type menubarStopResult struct {
 	PIDs    []string
 }
 
+// menubarDevEnvKey set to "1" opts in to running the helper from a source
+// tree: build artifacts around the working directory or the oct executable,
+// and the `swift run` fallback. Off by default: the working directory does
+// not choose which helper runs.
+const menubarDevEnvKey = "OCT_MENUBAR_DEV"
+
+const menubarHelperInstallHint = "install it with scripts/install.sh, or from an oct checkout with 'oct menubar build-helper' and 'oct menubar install-helper' (" + menubarDevEnvKey + "=1 runs a source-tree build)"
+
+func menubarDevEnabled(env map[string]string) bool {
+	return strings.TrimSpace(env[menubarDevEnvKey]) == "1"
+}
+
 func resolveMenubarHelperLaunch(env map[string]string, execPath string, workingDir string) (menubarHelperLaunch, []string) {
 	helperPath, searched := resolveMenubarHelperPath(env, execPath, workingDir)
 	if helperPath != "" {
@@ -33,7 +45,7 @@ func resolveMenubarHelperLaunch(env map[string]string, execPath string, workingD
 	// The swift-package fallback runs the product named OctMenubarApp — a
 	// stable-track process — so the beta track skips it and falls through to
 	// the legacy Go menubar (its own process, correctly in the beta track).
-	if currentMenubarTrack() == menubarTrackBeta {
+	if currentMenubarTrack() == menubarTrackBeta || !menubarDevEnabled(env) {
 		return menubarHelperLaunch{}, searched
 	}
 
@@ -107,9 +119,9 @@ func menubarHelperCandidates(env map[string]string, execPath string, workingDir 
 
 	// Source-tree build artifacts carry the Swift package product name
 	// (OctMenubarApp), a stable-track process, so only the stable track
-	// ever resolves them; an installed beta looks for its own helper name
-	// in the install locations only.
-	if track == menubarTrackStable {
+	// ever resolves them, and only with the developer opt-in; an installed
+	// beta looks for its own helper name in the install locations only.
+	if track == menubarTrackStable && menubarDevEnabled(env) {
 		for _, base := range baseDirs {
 			cursor := filepath.Clean(base)
 			for i := 0; i < 6; i++ {
@@ -146,6 +158,10 @@ func menubarHelperCandidates(env map[string]string, execPath string, workingDir 
 	if rawPath := strings.TrimSpace(env["PATH"]); rawPath != "" {
 		for _, dir := range filepath.SplitList(rawPath) {
 			if strings.TrimSpace(dir) == "" {
+				continue
+			}
+			// A relative entry (".") would search the working directory.
+			if !filepath.IsAbs(dir) {
 				continue
 			}
 			appendInstalled(dir)
