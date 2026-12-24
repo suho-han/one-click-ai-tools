@@ -23,6 +23,9 @@ type CurrentSchedule struct {
 	Enabled  bool
 	Interval string
 	Hour     int
+	// Problem says why a registered job looks broken. Empty means no problem
+	// was detected, not that health was verified. Only set on macOS.
+	Problem string
 }
 
 // Describe reads back what Enable last wrote, straight from the platform
@@ -48,13 +51,14 @@ func (m *MacOS) Describe(task Task) (CurrentSchedule, error) {
 	if err != nil {
 		return CurrentSchedule{}, fmt.Errorf("read launch agent: %w", err)
 	}
+	problem := launchAgentProblem(launchAgentLabel(m.LabelPrefix, task), data)
 	interval, hour, ok := parseLaunchdSchedule(data)
 	if !ok {
 		// The agent exists, so the task is scheduled; its interval just is not
 		// one oct recognizes (e.g. a hand-edited plist).
-		return CurrentSchedule{Enabled: true}, nil
+		return CurrentSchedule{Enabled: true, Problem: problem}, nil
 	}
-	return CurrentSchedule{Enabled: true, Interval: interval, Hour: hour}, nil
+	return CurrentSchedule{Enabled: true, Interval: interval, Hour: hour, Problem: problem}, nil
 }
 
 func (l *Linux) Describe(task Task) (CurrentSchedule, error) {
@@ -164,11 +168,12 @@ func readElementCharData(dec *xml.Decoder) string {
 	}
 }
 
-// findCrontabEntry returns the oct-managed crontab line for task.
+// findCrontabEntry returns the active oct-managed crontab line for task;
+// commented-out lines do not run, so they do not count.
 func findCrontabEntry(crontab string, task Task) (string, bool) {
 	marker := cronMarker(task)
 	for _, line := range strings.Split(crontab, "\n") {
-		if strings.Contains(line, marker) {
+		if strings.Contains(line, marker) && !strings.HasPrefix(strings.TrimSpace(line), "#") {
 			return line, true
 		}
 	}

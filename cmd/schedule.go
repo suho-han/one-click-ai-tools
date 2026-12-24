@@ -3,6 +3,7 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"io"
 	"strconv"
 	"strings"
 
@@ -10,6 +11,10 @@ import (
 	"github.com/spf13/viper"
 	"github.com/suho-han/one-click-ai-tools/internal/schedule"
 )
+
+// scheduleStatusScheduler is the scheduler source for the read-only status
+// output, replaceable in tests.
+var scheduleStatusScheduler = schedule.GetScheduler
 
 var scheduleCmd = &cobra.Command{
 	Use:     "schedule",
@@ -23,7 +28,7 @@ session-refresh) via the platform scheduler (launchd/cron/SchTasks).`,
   oct schedule disable --task agent-update
   oct schedule config --interval 12h --hour 8              saved session-refresh config`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		s, err := schedule.GetScheduler()
+		s, err := scheduleStatusScheduler()
 		if err != nil {
 			return fmt.Errorf("scheduler unavailable: %w", err)
 		}
@@ -36,6 +41,7 @@ session-refresh) via the platform scheduler (launchd/cron/SchTasks).`,
 			return fmt.Errorf("failed to read schedule status: %w", err)
 		}
 		fmt.Fprintf(cmd.OutOrStdout(), "Schedule status (%s): %s\n", task, status)
+		printScheduleProblem(cmd.OutOrStdout(), s, task, status)
 		return nil
 	},
 }
@@ -105,7 +111,7 @@ var scheduleConfigCmd = &cobra.Command{
 			return errors.New("schedule config currently supports session-refresh only")
 		}
 
-		s, err := schedule.GetScheduler()
+		s, err := scheduleStatusScheduler()
 		if err != nil {
 			return fmt.Errorf("scheduler unavailable: %w", err)
 		}
@@ -119,6 +125,7 @@ var scheduleConfigCmd = &cobra.Command{
 
 		if !changed {
 			fmt.Fprintf(cmd.OutOrStdout(), "Schedule config (%s): enabled=%v interval=%s hour=%02d status=%s\n", task, enabled, interval, hour, status)
+			printScheduleProblem(cmd.OutOrStdout(), s, task, status)
 			return nil
 		}
 
@@ -194,6 +201,35 @@ var scheduleConfigCmd = &cobra.Command{
 		fmt.Fprintf(cmd.OutOrStdout(), "Schedule config updated for %s (%s, not enabled)\n", task, schedule.FormatSchedule(interval, hour))
 		return nil
 	},
+}
+
+// printScheduleProblem adds one line when an enabled job looks broken. It is
+// advisory: a Describe failure must not fail a working status command.
+func printScheduleProblem(w io.Writer, s schedule.Scheduler, task schedule.Task, status string) {
+	if status != "enabled" {
+		return
+	}
+	state, err := s.Describe(task)
+	if err != nil || state.Problem == "" {
+		return
+	}
+	advice := fmt.Sprintf("Check ~/.oct/logs/%s.log for the cause.", task)
+	if strings.HasPrefix(state.Problem, "program not found") {
+		// A bare re-enable would reset the schedule to the flag defaults, so
+		// spell out the current one.
+		command := fmt.Sprintf("oct schedule enable --task %s", task)
+		if state.Interval == "" {
+			command += "` with your --interval and --hour"
+		} else {
+			command += " --interval " + state.Interval
+			if schedule.IntervalUsesHour(state.Interval) {
+				command += fmt.Sprintf(" --hour %d", state.Hour)
+			}
+			command += "`"
+		}
+		advice = fmt.Sprintf("Run `%s to register the current oct path.", command)
+	}
+	fmt.Fprintf(w, "Problem: %s. %s\n", state.Problem, advice)
 }
 
 func selectedScheduleTask(cmd *cobra.Command) (schedule.Task, error) {
