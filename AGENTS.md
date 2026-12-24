@@ -9,7 +9,6 @@
 - `internal/`: core logic (`update/`, `usage/`, `config/`, `schedule/`, `ui/`).
 - `scripts/`: release and installer helpers (`install.sh`, `release-package.sh`, `verify-release-integrity.sh`).
 - `context/`: project notes and local testing guides.
-- `skills/`: optional skill docs; not runtime-critical.
 
 Use `internal/ui/assets/` for icon/image assets and keep generated artifacts in their existing folders.
 
