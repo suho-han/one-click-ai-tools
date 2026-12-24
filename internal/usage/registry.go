@@ -56,7 +56,7 @@ type Provider struct {
 
 // providers is the single source of truth for provider identity. Order also
 // defines the default provider order (SelectedTools fallback).
-var providers = []Provider{
+var providers = maskProviderCredentials([]Provider{
 	{
 		Name:               "agy",
 		Aliases:            []string{"antigravity", "gemini"},
@@ -208,7 +208,7 @@ var providers = []Provider{
 			return describeGrokCredentialForHome(account.Home)
 		},
 	},
-}
+})
 
 // providerFetchers maps binary names and aliases to fetchers. Package-level
 // var so tests can substitute fetchers wholesale.
