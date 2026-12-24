@@ -176,7 +176,7 @@ oct session-refresh --dry-run                                       # manual pro
 - <img src="images/logos/codex.svg" width="18" height="18" alt=""> **OpenAI Codex** (`@openai/codex`)
 - <img src="images/logos/antigravity.svg" width="18" height="18" alt=""> **Antigravity CLI** (official installer, binary: `agy`)
 - <img src="images/logos/copilot.svg" width="18" height="18" alt=""> **GitHub Copilot** (`@github/copilot`)
-- <img src="images/logos/cursor.svg" width="18" height="18" alt=""> **Cursor CLI** (official `agent` install flow via `cursor.com/install`)
+- <img src="images/logos/cursor.svg" width="18" height="18" alt=""> **Cursor CLI** (`cursor-agent update` when installed; otherwise the official install script from `cursor.com/install`)
 - <img src="images/logos/opencode.svg" width="18" height="18" alt=""> **OpenCode** (`opencode-ai`)
 - <img src="images/logos/kimi.svg" width="18" height="18" alt=""> **Kimi Code** (`@moonshot-ai/kimi-code`, binary: `kimi`) — (experimental)
 - <img src="images/logos/qwen.svg" width="18" height="18" alt=""> **Qwen Code** (`@qwen-code/qwen-code`, binary: `qwen`) — (experimental)
@@ -237,7 +237,8 @@ Settings has Providers (selection and updates), Display (appearance and usage), 
 | `cargo` | `cargo:` package prefix / cargo bin path | `cargo install <crate> --locked` | explicit package override |
 | `go-install` | `go:` package prefix / `go env GOPATH` bin path | `go install <package>@latest` | explicit package override |
 | `pip` | `pip:` package prefix / `python3 -m site --user-base` bin path | `python3 -m pip install --upgrade <package>` | explicit package override |
-| `cursor-agent` | tool identity (`cursor-agent` / `cursor` / `agent`) | `curl https://cursor.com/install -fsS \| bash` | Cursor CLI |
+| `cursor-native` | `cursor-agent` on `PATH` with an `update` subcommand | `cursor-agent update` | Cursor CLI when installed |
+| `cursor-agent` | tool identity (`cursor-agent` / `cursor` / `agent`) | `curl https://cursor.com/install -fsS \| bash` | Cursor CLI when not installed |
 | `antigravity-installer` | tool identity (`agy` / `antigravity`, legacy `gemini*`) | `curl -fsSL https://antigravity.google/cli/install.sh \| bash` | Antigravity CLI |
 
 The built-in support matrix is regression-tested in `internal/update/manager_test.go` so manager fallback changes stay explicit.

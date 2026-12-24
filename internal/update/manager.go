@@ -7,7 +7,9 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
+	"time"
 )
 
 type Manager string
@@ -23,6 +25,7 @@ const (
 	ClaudeNative         Manager = "claude-native"
 	OpenCodeNative       Manager = "opencode-native"
 	CopilotNative        Manager = "copilot-native"
+	CursorNative         Manager = "cursor-native"
 	CursorAgent          Manager = "cursor-agent"
 	AntigravityUpdater   Manager = "antigravity-updater"
 	AntigravityInstaller Manager = "antigravity-installer"
@@ -111,6 +114,7 @@ var noChangePatterns = map[Manager][]string{
 	ClaudeNative:       {"already up to date", "already on the latest version"},
 	OpenCodeNative:     {"already up to date", "already on the latest version"},
 	CopilotNative:      {"already up to date", "already on the latest version"},
+	CursorNative:       {"already up to date", "already on the latest version"},
 	CursorAgent:        {"already up to date", "already on the latest version"},
 	AntigravityUpdater: {"already up to date", "already on the latest version", "no update available"},
 	Cargo:              {"is already installed", "use --force to override"},
@@ -184,6 +188,9 @@ func detectManagerWithReason(ctx context.Context, t Tool) (Manager, string) {
 	}
 
 	if isCursorTool(t) {
+		if hasCursorUpdater(ctx) {
+			return CursorNative, "active binary updater"
+		}
 		return CursorAgent, "tool-specific installer"
 	}
 
@@ -271,6 +278,8 @@ func (m Manager) InstallCommandCtx(ctx context.Context, t Tool) *exec.Cmd {
 		return commandContextWithEnv(ctx, firstAvailableBinary(t), "update")
 	case AntigravityUpdater:
 		return commandContextWithEnv(ctx, firstAvailableBinary(t), "update")
+	case CursorNative:
+		return commandContextWithEnv(ctx, cursorBinary, "update")
 	case Brew:
 		return commandContextWithEnv(ctx, "brew", "upgrade", t.BrewTarget())
 	case Pnpm:
@@ -290,7 +299,7 @@ func (m Manager) InstallCommandCtx(ctx context.Context, t Tool) *exec.Cmd {
 
 func (m Manager) GetInstalledVersion(ctx context.Context, t Tool) string {
 	switch m {
-	case ClaudeNative, OpenCodeNative, CopilotNative, CursorAgent, AntigravityUpdater, AntigravityInstaller,
+	case ClaudeNative, OpenCodeNative, CopilotNative, CursorNative, CursorAgent, AntigravityUpdater, AntigravityInstaller,
 		ClaudeInstaller, CodexInstaller, CopilotInstaller, KimiInstaller, QwenInstaller, OpenCodeInstaller:
 		return versionFromBinary(ctx, t)
 	case Brew:
@@ -404,6 +413,36 @@ func packageWithoutManagerPrefix(pkg string) string {
 
 func isCursorTool(t Tool) bool {
 	return t.MatchesName("cursor-agent") || t.MatchesName("cursor") || t.MatchesName("agent")
+}
+
+// cursorBinary is the only name oct runs for Cursor's own updater: the
+// aliases `cursor` and `agent` may belong to other programs.
+const cursorBinary = "cursor-agent"
+
+// cursorProbeTimeout bounds the help probe for Cursor's update subcommand.
+const cursorProbeTimeout = 5 * time.Second
+
+// hasCursorUpdater reports whether the installed Cursor CLI has its own update
+// subcommand. Only the canonical binary is asked, never an alias, and only a
+// usage line naming the subcommand counts: the CLI also takes free-form prompt
+// words, so a successful exit alone proves nothing.
+func hasCursorUpdater(ctx context.Context) bool {
+	if path, err := binaryLookup(cursorBinary); err != nil || strings.TrimSpace(path) == "" {
+		return false
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, cursorProbeTimeout)
+	defer cancel()
+	out, err := memoizedCommandOutput(probeCtx, cursorBinary, "update", "--help")
+	if err != nil {
+		return false
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) > 0 && fields[0] == "Usage:" && slices.Contains(fields, "update") {
+			return true
+		}
+	}
+	return false
 }
 
 func isClaudeTool(t Tool) bool {

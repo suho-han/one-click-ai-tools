@@ -33,6 +33,9 @@ func commandBase(path string) string {
 }
 
 func TestDetectManagerCursorAgent(t *testing.T) {
+	reset := stubManagerDetection(t)
+	defer reset()
+
 	manager := DetectManager(t.Context(), Tool{
 		Name:          "Cursor",
 		Package:       "cursor-agent",
@@ -317,6 +320,135 @@ func TestEveryCurlCommandIsHardenedAndLabeled(t *testing.T) {
 
 func TestCursorAgentNoChangeOutput(t *testing.T) {
 	if !CursorAgent.IsNoChangeOutput("Already on the latest version") {
+		t.Fatal("expected latest-version message to be treated as no change")
+	}
+}
+
+const (
+	cursorUpdateHelp = "Usage: agent update [options]\n\nUpdate Cursor Agent to the latest version\n\nOptions:\n  -h, --help  Display help for command\n"
+	cursorRootHelp   = "Usage: agent [options] [command] [prompt...]\n\nStart the Cursor Agent\n\nCommands:\n  update  Update Cursor Agent to the latest version\n"
+)
+
+func cursorTool(t *testing.T) Tool {
+	t.Helper()
+	for _, tool := range Tools {
+		if tool.BinaryName == "cursor-agent" {
+			return tool
+		}
+	}
+	t.Fatal("cursor-agent is not a built-in tool")
+	return Tool{}
+}
+
+// stubCursorProbe makes only the named binaries resolvable and answers every
+// probe with output and err; it returns the probe command lines it saw.
+func stubCursorProbe(t *testing.T, output string, err error, installed ...string) *[]string {
+	t.Helper()
+	t.Cleanup(stubManagerDetection(t))
+	binaryLookup = func(name string) (string, error) {
+		if slices.Contains(installed, name) {
+			return "/opt/fake/bin/" + name, nil
+		}
+		return "", errExecutableNotFound
+	}
+	calls := &[]string{}
+	commandOutput = func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		if _, ok := ctx.Deadline(); !ok {
+			t.Errorf("probe %s %v has no deadline", name, args)
+		}
+		*calls = append(*calls, strings.Join(append([]string{name}, args...), " "))
+		return []byte(output), err
+	}
+	return calls
+}
+
+func TestDetectManagerCursorNative(t *testing.T) {
+	calls := stubCursorProbe(t, cursorUpdateHelp, nil, "cursor-agent", "cursor", "agent")
+
+	manager, reason := detectManagerWithReason(t.Context(), cursorTool(t))
+	if manager != CursorNative || reason != "active binary updater" {
+		t.Fatalf("manager = %q (%s), want %q (active binary updater)", manager, reason, CursorNative)
+	}
+	if want := []string{"cursor-agent update --help"}; !slices.Equal(*calls, want) {
+		t.Fatalf("probes = %q, want %q", *calls, want)
+	}
+}
+
+func TestDetectManagerCursorWithoutUpdateSubcommand(t *testing.T) {
+	cases := []struct {
+		name, output string
+		err          error
+	}{
+		{name: "root help", output: cursorRootHelp},
+		{name: "no usage line", output: "Update Cursor Agent to the latest version\n"},
+		{name: "empty output"},
+		{name: "probe error", output: cursorUpdateHelp, err: errors.New("exit status 1")},
+		{name: "timeout", err: context.DeadlineExceeded},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			stubCursorProbe(t, tc.output, tc.err, "cursor-agent")
+
+			manager, reason := detectManagerWithReason(t.Context(), cursorTool(t))
+			if manager != CursorAgent || reason != "tool-specific installer" {
+				t.Fatalf("manager = %q (%s), want %q (tool-specific installer)", manager, reason, CursorAgent)
+			}
+		})
+	}
+}
+
+func TestDetectManagerCursorIgnoresAliases(t *testing.T) {
+	for _, alias := range []string{"cursor", "agent"} {
+		t.Run(alias, func(t *testing.T) {
+			calls := stubCursorProbe(t, cursorUpdateHelp, nil, alias)
+
+			if manager := DetectManager(t.Context(), cursorTool(t)); manager != CursorAgent {
+				t.Fatalf("manager = %q, want %q", manager, CursorAgent)
+			}
+			if len(*calls) != 0 {
+				t.Fatalf("probes = %q, want none", *calls)
+			}
+		})
+	}
+}
+
+func TestDetectManagerCursorProbesOncePerDetectionPhase(t *testing.T) {
+	calls := stubCursorProbe(t, cursorUpdateHelp, nil, "cursor-agent")
+
+	ctx := withProbeMemo(t.Context())
+	for range 2 {
+		if manager := DetectManager(ctx, cursorTool(t)); manager != CursorNative {
+			t.Fatalf("manager = %q, want %q", manager, CursorNative)
+		}
+	}
+	if len(*calls) != 1 {
+		t.Fatalf("probes = %q, want one", *calls)
+	}
+}
+
+func TestCursorNativeInstallCommand(t *testing.T) {
+	stubCursorProbe(t, "", nil, "cursor", "agent")
+
+	cmd := CursorNative.InstallCommand(cursorTool(t))
+	if len(cmd.Args) != 2 || commandBase(cmd.Args[0]) != "cursor-agent" || cmd.Args[1] != "update" {
+		t.Fatalf("CursorNative.InstallCommand args = %v, want [cursor-agent update]", cmd.Args)
+	}
+}
+
+func TestCursorNativeIsNotARemoteScript(t *testing.T) {
+	if pipeline, ok := CursorNative.remoteScript(); ok {
+		t.Fatalf("CursorNative.remoteScript() = %q, want none", pipeline)
+	}
+
+	var out bytes.Buffer
+	printPlans(&out, []Plan{{Tool: Tool{Name: "Cursor CLI"}, Manager: CursorNative, InstallCommand: []string{"cursor-agent", "update"}}})
+	if strings.Contains(out.String(), "remote script") {
+		t.Fatalf("plan labels an updater run as a remote script:\n%s", out.String())
+	}
+}
+
+func TestCursorNativeNoChangeOutput(t *testing.T) {
+	if !CursorNative.IsNoChangeOutput("Already on the latest version") {
 		t.Fatal("expected latest-version message to be treated as no change")
 	}
 }

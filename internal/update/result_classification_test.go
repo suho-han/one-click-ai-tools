@@ -222,6 +222,7 @@ func TestNoChangeDespiteError(t *testing.T) {
 		{ClaudeNative, "Already up to date", true},
 		{CopilotNative, "You are already on the latest version.", true},
 		{AntigravityUpdater, "No update available", true},
+		{CursorNative, "Already up to date", false},
 		{Brew, "Warning: codex 1.2.3 already installed", true},
 		{Brew, "Error: codex 1.2.3 already installed", true}, // Homebrew before 2.2.0
 		{Brew, "Error: codex 1.2.3 already installed\nError: permission denied", false},

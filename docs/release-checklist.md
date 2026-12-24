@@ -77,7 +77,7 @@ sign`은 최신 gh CLI에서 제거되어 액션으로 서명합니다). attesta
 | Tool | expected install manager | notes |
 | --- | --- | --- |
 | Claude Code | `npm` fallback or detected `brew`/`pnpm`/`yarn` | provenance-first detection 우선 |
-| Cursor CLI | `cursor-agent` | 공식 installer 고정 |
+| Cursor CLI | `cursor-native` (설치됨) 또는 `cursor-agent` (미설치) | 설치돼 있으면 `cursor-agent update`, 없으면 공식 installer |
 | OpenCode | `npm` fallback or detected `brew`/`pnpm`/`yarn` | provenance-first detection 우선 |
 | OpenAI Codex | `npm` fallback or detected `brew`/`pnpm`/`yarn` | provenance-first detection 우선 |
 | Antigravity CLI (`agy`) | `antigravity-installer` | `curl -fsSL https://antigravity.google/cli/install.sh | bash` |

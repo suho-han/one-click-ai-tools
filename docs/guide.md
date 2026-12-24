@@ -186,7 +186,7 @@ oct session-refresh --dry-run                                       # 토큰 소
 - <img src="images/logos/codex.svg" width="18" height="18" alt=""> **OpenAI Codex** (`@openai/codex`)
 - <img src="images/logos/antigravity.svg" width="18" height="18" alt=""> **Antigravity CLI** (공식 인스톨러, binary: `agy`)
 - <img src="images/logos/copilot.svg" width="18" height="18" alt=""> **GitHub Copilot** (`@github/copilot`)
-- <img src="images/logos/cursor.svg" width="18" height="18" alt=""> **Cursor CLI** (공식 `agent` 설치 흐름, `cursor.com/install`)
+- <img src="images/logos/cursor.svg" width="18" height="18" alt=""> **Cursor CLI** (설치돼 있으면 `cursor-agent update`, 없으면 공식 설치 스크립트 `cursor.com/install`)
 - <img src="images/logos/opencode.svg" width="18" height="18" alt=""> **OpenCode** (`opencode-ai`)
 - <img src="images/logos/kimi.svg" width="18" height="18" alt=""> **Kimi Code** (`@moonshot-ai/kimi-code`, binary: `kimi`) — (experimental)
 - <img src="images/logos/qwen.svg" width="18" height="18" alt=""> **Qwen Code** (`@qwen-code/qwen-code`, binary: `qwen`) — (experimental)
@@ -247,7 +247,8 @@ Settings는 Providers(도구 선택·업데이트), Display(외형·사용량 �
 | `cargo` | `cargo:` package prefix 또는 cargo bin path | `cargo install <crate> --locked` | explicit package override |
 | `go-install` | `go:` package prefix 또는 `go env GOPATH` bin path | `go install <package>@latest` | explicit package override |
 | `pip` | `pip:` package prefix 또는 `python3 -m site --user-base` bin path | `python3 -m pip install --upgrade <package>` | explicit package override |
-| `cursor-agent` | tool identity (`cursor-agent` / `cursor` / `agent`) | `curl https://cursor.com/install -fsS \| bash` | Cursor CLI |
+| `cursor-native` | `PATH`의 `cursor-agent`에 `update` subcommand가 있을 때 | `cursor-agent update` | 설치된 Cursor CLI |
+| `cursor-agent` | tool identity (`cursor-agent` / `cursor` / `agent`) | `curl https://cursor.com/install -fsS \| bash` | 설치되지 않은 Cursor CLI |
 | `antigravity-installer` | tool identity (`agy` / `antigravity`, legacy `gemini*`) | `curl -fsSL https://antigravity.google/cli/install.sh \| bash` | Antigravity CLI |
 
 이 built-in support matrix는 `internal/update/manager_test.go`에서 회귀 테스트로 고정합니다.
