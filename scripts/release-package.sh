@@ -29,6 +29,15 @@ if [[ -n "$(git status --short)" ]]; then
   exit 1
 fi
 
+# Stable releases are cut from main. Prereleases (vX.Y.Z-beta.N) may also be
+# cut from dev. Detached HEAD yields an empty branch and is refused.
+BRANCH="$(git symbolic-ref --quiet --short HEAD || true)"
+if [[ "$BRANCH" != "main" && ! ( "$BRANCH" == "dev" && "$VERSION" == *-* ) ]]; then
+  echo "ERROR: ${RELEASE_TAG} cannot be released from '${BRANCH:-detached HEAD}'"
+  echo "Stable releases require main; prereleases require main or dev."
+  exit 1
+fi
+
 echo "--- Step 1: Updating cmd/root.go version ---"
 python3 - "$VERSION" <<'PY'
 import re
@@ -45,7 +54,17 @@ PY
 
 echo
 echo "--- Step 2: Running tests (before committing the release bump) ---"
-GOTOOLCHAIN=auto go test ./...
+if [[ "${CI:-}" == "true" ]]; then
+  # This process holds a write token in CI, so tests must not run here. They
+  # run in auto-release.yml's read-only test job, for this exact commit.
+  if [[ "${OCT_RELEASE_TESTED_SHA:-}" != "$(git rev-parse HEAD)" ]]; then
+    echo "ERROR: OCT_RELEASE_TESTED_SHA does not match HEAD; tests have not passed for this commit"
+    exit 1
+  fi
+  echo "Skipped: tests already passed in the read-only test job for ${OCT_RELEASE_TESTED_SHA}"
+else
+  GOTOOLCHAIN=auto go test ./...
+fi
 
 echo
 echo "--- Step 3: Verifying release integrity ---"
@@ -61,12 +80,10 @@ git tag -a "$RELEASE_TAG" -m "$RELEASE_TAG"
 
 echo
 echo "--- Step 5: Pushing git commit and tag ---"
-git push --follow-tags origin main
-if ! git ls-remote --tags origin | grep -q "refs/tags/${RELEASE_TAG}$"; then
-  echo "remote tag missing after --follow-tags; pushing explicit tag ${RELEASE_TAG}"
-  git push origin "refs/tags/${RELEASE_TAG}"
-fi
-git ls-remote --tags origin | grep "refs/tags/${RELEASE_TAG}$"
+# Atomic: if the branch is rejected (e.g. origin moved), the tag is not pushed
+# either, so no release can start from an orphan tag.
+git push --atomic origin "refs/heads/${BRANCH}" "refs/tags/${RELEASE_TAG}"
+git ls-remote --exit-code origin "refs/tags/${RELEASE_TAG}"
 
 echo
 echo "--- Step 6: Publishing GitHub Release workflow ---"

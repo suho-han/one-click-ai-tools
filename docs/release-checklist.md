@@ -24,7 +24,7 @@
 - release commit/tag 생성
 - `verify-release-integrity.sh` 실행
 - `go test ./...`
-- `git push --follow-tags`
+- `git push --atomic origin <branch> <tag>` (branch와 tag를 함께 push, 한쪽이 거부되면 둘 다 안 올라감)
 - GitHub Actions `goreleaser` workflow 완료 대기
 - GitHub Release asset 목록 확인
 
