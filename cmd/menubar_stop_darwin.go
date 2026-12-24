@@ -47,20 +47,23 @@ func findMenubarStopTargets() ([]menubarTargetProcess, error) {
 	if err != nil {
 		return nil, err
 	}
-	return menubarStopTargetsFromOutput(string(out), os.Getpid(), currentMenubarTrack()), nil
+	return menubarStopTargetsFromOutput(string(out), os.Getpid(), currentMenubarTrack(), os.Getenv("OCT_MENUBAR_HELPER_PATH")), nil
 }
 
 // menubarStopTargetsFromOutput applies the menubar stop-target rules to a
 // `ps -axo pid=,command=` dump, keeping only processes in the caller's own
-// track so beta and stable menubars observe each other as unrelated.
-func menubarStopTargetsFromOutput(out string, currentPID int, callerTrack string) []menubarTargetProcess {
+// track so beta and stable menubars observe each other as unrelated. The
+// explicitly configured helper is what the caller itself would launch, so it
+// counts as the caller's track whatever its name.
+func menubarStopTargetsFromOutput(out string, currentPID int, callerTrack, helperPath string) []menubarTargetProcess {
 	var targets []menubarTargetProcess
 	for _, line := range strings.Split(out, "\n") {
 		pid, command, ok := parsePSLine(line)
-		if !ok || !isMenubarStopTarget(pid, currentPID, command) {
+		if !ok || pid == 0 || pid == currentPID {
 			continue
 		}
-		if menubarProcessTrack(command) != callerTrack {
+		if !isConfiguredMenubarHelperCommand(command, helperPath) &&
+			(!isMenubarStopTarget(pid, currentPID, command) || menubarProcessTrack(command) != callerTrack) {
 			continue
 		}
 		targets = append(targets, menubarTargetProcess{pid: pid, command: command})
