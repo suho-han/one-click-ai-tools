@@ -27,10 +27,16 @@ oct는 macOS, Linux, Windows에서 Claude Code, Codex, Copilot 등 AI 코딩 CLI
 
 ## 스크립트로 설치
 
-`~/.local/bin/oct`에 설치합니다. 필요한 경우 셸 설정에 PATH를 추가합니다.
+macOS/Linux — `~/.local/bin/oct`에 설치하고 필요하면 셸 설정에 PATH를 추가합니다:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/suho-han/one-click-ai-tools/main/scripts/install.sh | sh
+```
+
+Windows(PowerShell) — 릴리스 zip을 내려받아 검증한 뒤 `%USERPROFILE%\.local\bin`에 `oct.exe`를 설치하고 사용자 PATH에 추가합니다:
+
+```powershell
+irm https://raw.githubusercontent.com/suho-han/one-click-ai-tools/main/scripts/install.ps1 | iex
 ```
 
 ## 빠른 시작
