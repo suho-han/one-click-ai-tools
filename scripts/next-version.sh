@@ -12,8 +12,8 @@
 #
 # Bump rule (Conventional Commits, 0.x-aware):
 #   major == 0:
-#     any "!" or "BREAKING CHANGE" commit -> bump MINOR (0.x has no stable
-#       public API yet, so breaking changes don't get a major bump)
+#     any "!" or "BREAKING CHANGE" commit -> bump PATCH (0.x has no stable
+#       public API yet; minor bumps are cut manually, never automatically)
 #     any "feat" commit                   -> bump PATCH
 #     any "fix"/"perf" commit (no feat)   -> bump PATCH
 #   major >= 1:
@@ -82,8 +82,8 @@ reason=""
 releasable=1
 if [[ "$MAJOR" -eq 0 ]]; then
   if [[ "$n_breaking" -gt 0 ]]; then
-    MINOR=$((MINOR + 1)); PATCH=0
-    reason="breaking change (0.x: bumps minor, not major)"
+    PATCH=$((PATCH + 1))
+    reason="breaking change (0.x: bumps patch; bump minor manually)"
   elif [[ "$n_feat" -gt 0 ]]; then
     PATCH=$((PATCH + 1))
     reason="feat (0.x: bumps patch, not minor)"

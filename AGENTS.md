@@ -61,7 +61,7 @@ History follows Conventional Commits (examples: `feat(ui): ...`, `fix: ...`, `do
 
 `scripts/next-version.sh` computes the next release tag from commit subjects since the last release tag (baseline = most recently *created* `vX.Y.Z` tag, not the semver-highest one -- this repo's version reset at v0.1.x makes those different). Rule:
 
-- `major == 0` (current state): `feat` bumps PATCH, a `!`/`BREAKING CHANGE` commit bumps MINOR. Nothing pre-1.0 is a stable public API yet, so breaking changes don't get a MAJOR bump.
+- `major == 0` (current state): `feat`, `fix`/`perf`, and `!`/`BREAKING CHANGE` commits all bump PATCH. Nothing pre-1.0 is a stable public API yet; a MINOR bump (e.g. `v0.2.0`) is only cut by passing an explicit version to `scripts/release-package.sh`.
 - `major >= 1`: standard SemVer -- `feat` bumps MINOR, breaking bumps MAJOR, `fix`/`perf` bumps PATCH.
 - If every commit since the baseline is something else (`chore`/`docs`/`style`/`refactor`/`test`/`ci`/`build`/...), the script refuses to suggest a version -- there's nothing release-worthy. This is what makes it safe to run unattended (see below): a docs typo fix doesn't cut a public release.
 
@@ -71,7 +71,7 @@ Run `bash scripts/next-version.sh` to preview the computed version and the feat/
 
 **Last verified 2026-12-12: `active`.** This is GitHub-side state, not guaranteed by the checked-in YAML. Before a release-sensitive push, check `gh api repos/suho-han/one-click-ai-tools/actions/workflows/auto-release.yml --jq .state`. If the state cannot be verified, report the uncertainty and preserve work on a topic branch. Enabling the workflow or running `scripts/release-package.sh` requires release authorization; ordinary documentation or maintenance work does not imply it.
 
-When enabled, `.github/workflows/auto-release.yml` runs the above on every push to `main`: it computes the next version, and if there's anything release-worthy it pauses for manual approval on the `release` GitHub environment (required reviewer: suho-han; Settings → Environments → release) before running `scripts/release-package.sh` end to end (commit, tag, `go test ./...`, push, publish). If nothing release-worthy landed, the release job is skipped and no approval is requested. Since 2026-10-19 a push to `main` no longer publishes without a human click; approve or reject the paused run under Actions.
+When enabled, `.github/workflows/auto-release.yml` runs the above on every push to `main`: it computes the next version, and if there's anything release-worthy it pauses for manual approval on the `release` GitHub environment (required reviewer: suho-han; Settings → Environments → release) before running `scripts/release-package.sh` end to end (commit, tag, `go test ./...`, push, publish). If nothing release-worthy landed, the release job is skipped and no approval is requested. A push to `main` publishes only after a human approves the paused run under Actions.
 
 While enabled, a push to `main` can publish any unreleased `feat`/`fix`/`perf`/breaking commits since the release baseline, even if the newest commit is documentation-only. Before pushing work that is not ready for release, use a topic branch.
 

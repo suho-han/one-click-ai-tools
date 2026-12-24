@@ -3,6 +3,8 @@ import SwiftUI
 struct SettingsView: View {
     @State private var selectedTab: SettingsTab = .providers
     @ObservedObject var configurationStore: ConfigurationStore
+    /// Only passed down; the Display tab observes it.
+    let usageViewModel: UsageViewModel
     @StateObject private var feedbackStore = FeedbackStore(
         service: FeedbackService(endpoint: FeedbackService.configuredEndpoint())
     )
@@ -60,6 +62,7 @@ struct SettingsView: View {
 
             SettingsConfigurationTab(
                 selectedTab: selectedTab,
+                usageViewModel: usageViewModel,
                 configDraft: $configurationStore.draft,
                 isLoading: configurationStore.isLoading,
                 releaseMonitor: .shared,

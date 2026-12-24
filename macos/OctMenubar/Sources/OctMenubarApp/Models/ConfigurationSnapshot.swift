@@ -9,11 +9,10 @@ enum MenubarTitleMode: String, Codable, CaseIterable, Identifiable {
     var label: String {
         switch self {
         case .oct:
-            return "oct"
+            return "One provider"
         case .compact:
-            // Shows the compact remaining-usage title, matching the popover
-            // body below it.
-            return "Compact %"
+            // One icon per provider; the raw value predates that.
+            return "All providers"
         }
     }
 
@@ -77,6 +76,30 @@ struct ConfigTool: Codable, Equatable, Identifiable {
         case enabled
         case version
         case canUpdate = "can_update"
+    }
+}
+
+extension ConfigTool {
+    /// The provider name internal/usage reports for this tool.
+    var usageName: String {
+        switch binaryName {
+        case "claude":
+            return "claude-code"
+        case "agy":
+            return "antigravity"
+        case "cursor-agent":
+            return "cursor"
+        case "mmx":
+            return "minimax"
+        default:
+            return binaryName
+        }
+    }
+
+    /// Account rows are "<name>:<account>". A fetch that hits the CLI's
+    /// deadline is labelled with the binary name, so that matches too.
+    func ownsCard(named cardName: String) -> Bool {
+        [usageName, binaryName].contains { cardName == $0 || cardName.hasPrefix($0 + ":") }
     }
 }
 
@@ -438,6 +461,7 @@ struct ConfigurationSnapshot: Codable, Equatable {
 struct ConfigurationUpdatePayload: Codable, Equatable {
     let enabledTools: [String]
     let menubarTitleMode: MenubarTitleMode
+    let menubarRefreshInterval: String
     let telemetryEnabled: Bool
     let sessionRefreshEnabled: Bool
     let sessionRefreshInterval: String
@@ -449,6 +473,7 @@ struct ConfigurationUpdatePayload: Codable, Equatable {
     enum CodingKeys: String, CodingKey {
         case enabledTools = "enabled_tools"
         case menubarTitleMode = "menubar_title_mode"
+        case menubarRefreshInterval = "menubar_refresh_interval"
         case telemetryEnabled = "telemetry_enabled"
         case sessionRefreshEnabled = "session_refresh_enabled"
         case sessionRefreshInterval = "session_refresh_interval"
@@ -462,6 +487,7 @@ struct ConfigurationUpdatePayload: Codable, Equatable {
 struct ConfigurationDraft: Equatable {
     var configFile: String
     var menubarTitleMode: MenubarTitleMode
+    var menubarRefreshInterval: String
     var telemetryEnabled: Bool
     var sessionRefreshEnabled: Bool
     var sessionRefreshInterval: String
@@ -473,6 +499,7 @@ struct ConfigurationDraft: Equatable {
     init(snapshot: ConfigurationSnapshot) {
         configFile = snapshot.configFile
         menubarTitleMode = snapshot.menubarTitleMode
+        menubarRefreshInterval = snapshot.menubarRefreshInterval
         telemetryEnabled = snapshot.telemetryEnabled
         sessionRefreshEnabled = snapshot.sessionRefreshEnabled
         sessionRefreshInterval = snapshot.sessionRefreshInterval
@@ -521,6 +548,7 @@ struct ConfigurationDraft: Equatable {
         ConfigurationUpdatePayload(
             enabledTools: tools.filter(\.enabled).map(\.binaryName),
             menubarTitleMode: menubarTitleMode,
+            menubarRefreshInterval: menubarRefreshInterval,
             telemetryEnabled: telemetryEnabled,
             sessionRefreshEnabled: sessionRefreshEnabled,
             sessionRefreshInterval: sessionRefreshInterval,

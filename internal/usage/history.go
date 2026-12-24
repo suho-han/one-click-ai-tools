@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -18,6 +19,10 @@ const (
 	historyMaxAge   = 30 * 24 * time.Hour
 	historyMaxLines = 20000
 	trendWindow     = 6 * time.Hour
+	activityWindow  = 24 * time.Hour
+	// activityResetDrop is the drop in percentage points above which a lower
+	// reading is a window reset rather than jitter.
+	activityResetDrop = 1.0
 )
 
 // HistorySample is one JSONL line: one (provider, window) reading.
@@ -35,6 +40,9 @@ type HistoryTrend struct {
 	BurnRatePerHour float64 `json:"burn_rate_per_hour"`
 	EtaAt           string  `json:"eta_at,omitempty"`
 	Samples         int     `json:"samples"`
+	// Activity24h is the percentage points the weekly window rose over the
+	// last 24h (see ComputeActivity).
+	Activity24h float64 `json:"activity_24h"`
 }
 
 func DefaultHistoryPath() string {
@@ -241,6 +249,60 @@ func ComputeBurn(samples []HistorySample, provider, window string, now, resetAt 
 	return trend
 }
 
+// ComputeActivity returns the percentage points the provider's weekly window
+// rose over the last 24h, summed across resets. It reads the "7d" window, else
+// the busiest "* 7d" window, else the busiest named window.
+func ComputeActivity(samples []HistorySample, provider string, now time.Time) float64 {
+	type pt struct {
+		t time.Time
+		w string
+		u float64
+	}
+	var pts []pt
+	for _, s := range samples {
+		// Window "" switches between underlying windows, so it is never used.
+		if s.Provider != provider || s.Window == "" {
+			continue
+		}
+		t, err := time.Parse(time.RFC3339, s.TS)
+		if err != nil || t.Before(now.Add(-activityWindow)) || t.After(now) {
+			continue
+		}
+		pts = append(pts, pt{t, s.Window, s.Used})
+	}
+	sort.SliceStable(pts, func(i, j int) bool { return pts[i].t.Before(pts[j].t) })
+
+	peak := map[string]float64{}
+	rise := map[string]float64{}
+	for _, p := range pts {
+		high, seen := peak[p.w]
+		switch {
+		case !seen || high-p.u > activityResetDrop:
+			peak[p.w] = p.u
+		case p.u > high:
+			rise[p.w] += p.u - high
+			peak[p.w] = p.u
+		}
+	}
+
+	busiest := func(match func(string) bool) (best float64, found bool) {
+		for w := range peak {
+			if match(w) {
+				best, found = math.Max(best, rise[w]), true
+			}
+		}
+		return best, found
+	}
+	v, found := busiest(func(w string) bool { return w == "7d" })
+	if !found {
+		v, found = busiest(func(w string) bool { return strings.HasSuffix(w, " 7d") })
+	}
+	if !found {
+		v, _ = busiest(func(string) bool { return true })
+	}
+	return math.Round(v*10) / 10
+}
+
 // ComputeTrends returns one trend (or nil) per result, picking the window with
 // the earliest ETA, else the highest burn rate.
 func ComputeTrends(samples []HistorySample, results []UsageResult, now time.Time) []*HistoryTrend {
@@ -264,6 +326,9 @@ func ComputeTrends(samples []HistorySample, results []UsageResult, now time.Time
 			if best == nil || trendBetter(t, best) {
 				best = t
 			}
+		}
+		if best != nil {
+			best.Activity24h = ComputeActivity(samples, r.Provider, now)
 		}
 		out[i] = best
 	}
