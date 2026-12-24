@@ -182,6 +182,7 @@ func collectQwenUsage(qwenHome string, now time.Time) (int, string, bool) {
 			// Rotated or truncated: every cached count belongs to the old
 			// file and must not be carried into the new one.
 			entry = qwenScanCacheEntry{}
+			changed = true
 		}
 		if entry.Offset < info.Size() {
 			offset, scanErr := scanJSONLFromOffset(path, entry.Offset, func(line []byte) {

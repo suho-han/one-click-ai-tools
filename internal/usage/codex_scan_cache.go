@@ -74,13 +74,20 @@ func scanCodexLatestLog(path string) (string, string, error) {
 
 	cache := codexScanCacheEntry{}
 	_ = readUsageScanCache(codexScanCachePath(), &cache)
+	reset := false
 	if cache.Path != path || (inode != 0 && cache.Inode != 0 && cache.Inode != inode) ||
 		cache.Offset < 0 || cache.Offset > info.Size() {
 		// Missing, rotated, or truncated: start over instead of seeking into
 		// the middle of a different file.
 		cache = codexScanCacheEntry{Path: path, Inode: inode}
+		reset = true
 	}
 	if cache.Offset == info.Size() {
+		// An emptied log leaves nothing to scan, but the reset must still
+		// reach disk or a regrown file resumes at the old offset.
+		if reset {
+			writeUsageScanCache(codexScanCachePath(), cache)
+		}
 		return cache.Weekly, cache.Primary, nil
 	}
 

@@ -68,9 +68,11 @@ func scanCopilotSessionLogs(ctx context.Context, sessionDir string) (messages in
 		inode := usageFileInode(info)
 		if entry.Inode != 0 && inode != 0 && entry.Inode != inode {
 			entry = copilotScanCacheEntry{}
+			changed = true
 		}
 		if entry.Offset < 0 || entry.Offset > info.Size() {
 			entry = copilotScanCacheEntry{}
+			changed = true
 		}
 		if entry.Offset < info.Size() {
 			offset, scanErr := scanJSONLFromOffsetContext(ctx, path, entry.Offset, func(line []byte) {

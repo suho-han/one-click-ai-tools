@@ -276,6 +276,152 @@ func TestCollectQwenUsageCachesAppendsAndResetsTruncation(t *testing.T) {
 	}
 }
 
+func TestScanCodexLatestLogPersistsResetForEmptiedLog(t *testing.T) {
+	isolateUsageScanCaches(t)
+	logPath := filepath.Join(t.TempDir(), "rollout.jsonl")
+	line := func(primary, weekly string) string {
+		return `{"type":"event_msg","payload":{"type":"token_count","rate_limits":{"primary":{"used_percent":` + primary + `,"window_minutes":300},"secondary":{"used_percent":` + weekly + `,"window_minutes":10080}}}}` + "\n"
+	}
+	original := line("16.0", "72.0")
+	if err := os.WriteFile(logPath, []byte(original), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	scan := func(wantWeekly, wantPrimary string) {
+		t.Helper()
+		weekly, primary, err := scanCodexLatestLog(logPath)
+		if err != nil || weekly != wantWeekly || primary != wantPrimary {
+			t.Fatalf("scan = 7d %q 5h %q err %v; want %q/%q", weekly, primary, err, wantWeekly, wantPrimary)
+		}
+	}
+	scan("72.0", "16.0")
+
+	if err := os.Truncate(logPath, 0); err != nil {
+		t.Fatal(err)
+	}
+	scan("", "")
+
+	// Only the first line carries values; resuming at the old offset would
+	// read nothing but filler and keep the stale ones.
+	regrown := line("5.0", "30.0") + strings.Repeat(`{"type":"event_msg","payload":{"type":"agent_message"}}`+"\n", 10)
+	if len(regrown) < len(original) {
+		t.Fatalf("regrown log is shorter than the original: %d < %d", len(regrown), len(original))
+	}
+	if err := os.WriteFile(logPath, []byte(regrown), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	scan("30.0", "5.0")
+}
+
+func TestScanCodexLatestLogUnchangedDoesNotRewriteCache(t *testing.T) {
+	isolateUsageScanCaches(t)
+	logPath := filepath.Join(t.TempDir(), "rollout.jsonl")
+	old := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+	assertNoRewrite := func() {
+		t.Helper()
+		if _, _, err := scanCodexLatestLog(logPath); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(codexScanCachePath(), old, old); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := scanCodexLatestLog(logPath); err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Stat(codexScanCachePath())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !info.ModTime().Equal(old) {
+			t.Fatalf("unchanged log rewrote the cache at %v", info.ModTime())
+		}
+	}
+
+	if err := os.WriteFile(logPath, []byte(`{"type":"event_msg"}`+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	assertNoRewrite()
+
+	// Emptied log: the reset is persisted once, then stays write-free.
+	if err := os.Truncate(logPath, 0); err != nil {
+		t.Fatal(err)
+	}
+	assertNoRewrite()
+}
+
+func TestScanCopilotSessionLogsPersistsResetForEmptiedLog(t *testing.T) {
+	isolateUsageScanCaches(t)
+	sessionDir := t.TempDir()
+	events := filepath.Join(sessionDir, "session-a", "events.jsonl")
+	if err := os.MkdirAll(filepath.Dir(events), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	original := strings.Repeat(`{"type":"assistant.message","data":{"outputTokens":10}}`+"\n", 2)
+	if err := os.WriteFile(events, []byte(original), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	scan := func(wantMsgs, wantTokens int) {
+		t.Helper()
+		msgs, tokens, _, err := scanCopilotSessionLogs(context.Background(), sessionDir)
+		if err != nil || msgs != wantMsgs || tokens != wantTokens {
+			t.Fatalf("scan = %d msgs, %d tokens, err %v; want %d/%d", msgs, tokens, err, wantMsgs, wantTokens)
+		}
+	}
+	scan(2, 20)
+
+	if err := os.Truncate(events, 0); err != nil {
+		t.Fatal(err)
+	}
+	scan(0, 0)
+
+	regrown := `{"type":"assistant.message","data":{"outputTokens":7}}` + "\n" +
+		strings.Repeat(`{"type":"user.message","data":{"content":"hi"}}`+"\n", 5)
+	if len(regrown) < len(original) {
+		t.Fatalf("regrown log is shorter than the original: %d < %d", len(regrown), len(original))
+	}
+	if err := os.WriteFile(events, []byte(regrown), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	scan(1, 7)
+}
+
+func TestCollectQwenUsagePersistsResetForEmptiedLog(t *testing.T) {
+	isolateUsageScanCaches(t)
+	qwenHome := t.TempDir()
+	file := filepath.Join(qwenHome, "usage", "token-usage-2026-12.jsonl")
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 17, 12, 0, 0, 0, time.Local)
+	today := now.Format("2006-01-02")
+	original := strings.Repeat(`{"date":"`+today+`","authType":"qwen-oauth"}`+"\n", 2)
+	if err := os.WriteFile(file, []byte(original), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	scan := func(wantCount int, wantPlan string) {
+		t.Helper()
+		count, plan, _ := collectQwenUsage(qwenHome, now)
+		if count != wantCount || plan != wantPlan {
+			t.Fatalf("scan = count %d plan %q; want %d/%q", count, plan, wantCount, wantPlan)
+		}
+	}
+	scan(2, "OAuth")
+
+	if err := os.Truncate(file, 0); err != nil {
+		t.Fatal(err)
+	}
+	scan(0, "")
+
+	regrown := `{"date":"` + today + `","authType":"api-key"}` + "\n" +
+		strings.Repeat("filler\n", 20)
+	if len(regrown) < len(original) {
+		t.Fatalf("regrown log is shorter than the original: %d < %d", len(regrown), len(original))
+	}
+	if err := os.WriteFile(file, []byte(regrown), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	scan(1, "API Key")
+}
+
 func TestDetectCursorPlanCachesUntilAuthChangesOrTTLExpires(t *testing.T) {
 	isolateUsageScanCaches(t)
 	tmp := t.TempDir()
