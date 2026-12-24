@@ -35,8 +35,10 @@ release binaries ──POST /v1/events,/v1/feedback──▶ Cloudflare DNS (A r
   tcp:80,443 from 0.0.0.0/0.
 - Rate limiting keys on the last `X-Forwarded-For` entry, the peer Caddy saw.
   Behind an extra proxy (e.g. Cloudflare proxying) that is the proxy's own
-  address, so its clients share a bucket unless Caddy sets `trusted_proxies`
-  and overwrites the header (`header_up X-Forwarded-For {client_ip}`).
+  address, so its clients share a bucket. Before adding one, make Caddy
+  overwrite the header with the real client (`trusted_proxies` plus
+  `trusted_proxies_strict`, then `header_up X-Forwarded-For {client_ip}`) and
+  test it: without strict, `{client_ip}` is the leftmost, spoofable entry.
 - GitHub Actions variable `OCT_ANALYTICS_ENDPOINT` =
   `https://oct.suhohan.kr/v1/events`; `.goreleaser.yaml` stamps it into
   release binaries (see `.github/workflows/release.yml` validation).
