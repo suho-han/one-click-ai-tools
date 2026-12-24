@@ -8,35 +8,135 @@ All notable changes to this project will be documented in this file. See [standa
 
 ### ⚠ BREAKING CHANGES
 
+* **cli:** commands that take no positional arguments now reject stray ones, and an unknown subcommand under `config set`, `config account`, `config credential`, `alert config`, `alert snooze` or `doctor` is an error instead of help with exit 0. Scripts that passed extra words (for example `oct config menubar-title-mode compact` instead of `oct config set menubar-title-mode compact`) now fail.
+* **menubar:** the stable track resolves the helper only from `OCT_MENUBAR_HELPER_PATH`, the directory of `oct`, absolute `PATH` entries and `~/.local/bin`. Running a source-tree build or the `swift run` fallback needs `OCT_MENUBAR_DEV=1`, and such a build is not registered as a login item; use `oct menubar install-helper` for that.
+
+### Features
+
+* **update:** `oct update` prints whether the release's provenance was verified, skipped or disabled.
+* **schedule:** `oct schedule` reports a registered job whose program is missing or whose last run failed (macOS).
+* **agent-update:** `--dry-run` and `--explain` mark installers that download and execute a remote script.
+* **install:** add a Windows PowerShell one-command installer ([c87b6b7](https://github.com/suho-han/one-click-ai-tools/commit/c87b6b7))
+* **menubar:** manage extra usage accounts in Settings ([75e9f0e](https://github.com/suho-han/one-click-ai-tools/commit/75e9f0e))
+* **analytics:** delete usage records by time range and tag installations ([9112a7f](https://github.com/suho-han/one-click-ai-tools/commit/9112a7f))
+* offer to star the repository after install and in the menubar ([6bb2a17](https://github.com/suho-han/one-click-ai-tools/commit/6bb2a17))
+
+### Bug Fixes
+
+* **alert:** provider snooze now applies to Claude, Antigravity and Cursor. `alert config set threshold_percent` takes effect; if you set it with an earlier version, run it once more. Reaching 100% sends one more alert, a window reset or a drop of 5 points below the threshold clears the cooldown, Copilot quota alerts, and `alert test` no longer reads or writes the real alert state.
+* **agent-update:** a failed update whose output mentions "latest version" is no longer reported as up to date. `--check` understands versions such as `1.2.3_1` and `codex-cli 0.50.0` and no longer reads an npm error as "latest". `brew update` has a 5-minute limit, and a timeout now ends the wait even when a process the command started keeps its output open.
+* **agent-update:** vendor install scripts are downloaded with https-only curl flags.
+* **agent-update:** an installed Cursor CLI is updated with `cursor-agent update` instead of the install script.
+* **config:** start fresh installs with no providers selected ([780112d](https://github.com/suho-han/one-click-ai-tools/commit/780112d))
+* **install:** let an old `gh` attestation probe fail gracefully on PowerShell 5.1 ([32f10f3](https://github.com/suho-han/one-click-ai-tools/commit/32f10f3))
+* **update:** find `gh` on the bootstrap `PATH` for attestation, and treat a logged-out `gh` as "could not verify" instead of a failed update.
+* **usage:** refuse to spend a Codex reset credit when none is available, mask the API key in provider error messages, and refuse https to http redirects.
+* **monitor:** reject an unknown `--sort-by` value before fetching.
+* **feedback:** redact more secret shapes (`clientSecret`, `sessionToken`, `idToken`, bare `"key"`, `xai-…`, `ya29.…`, whole cookie headers, account UUIDs, escaped JSON).
+* **runlog:** redact before truncating, create `~/.oct/logs` as 0700, and do not record `--help` runs.
+* **schedule:** a commented-out cron line no longer counts as enabled, and rewriting the crontab keeps your other lines byte for byte.
+* **release:** tests run in a read-only CI job before the approval prompt, stable releases must be cut from `main`, and the branch and tag are pushed atomically.
+
+### [0.1.13](https://github.com/suho-han/one-click-ai-tools/compare/v0.1.12...v0.1.13) (2026-12-24)
+
+### ⚠ BREAKING CHANGES
+
 * **config:** remove the deprecated `oct config update --json <payload>` input. Use `--payload <json>`, or `--payload -` to read from stdin. `oct config list --json` is unchanged. ([a36b212](https://github.com/suho-han/one-click-ai-tools/commit/a36b212))
 
 ### Features
 
 * **feedback:** add `oct feedback` with redacted, compressed logs ([ff1566b](https://github.com/suho-han/one-click-ai-tools/commit/ff1566b))
-* **config:** manage masked API keys beneath their tool rows, with an alphabetical trailing group for standalone providers and expandable set/test/remove actions. Preserve tool selection and expanded sections across actions; keep per-provider test markers and a persistent, redacted, width-truncated last-test line above picker help. Key changes clear the row verdict; the last-test line remains until a newer test. Credential rows never enter tool selection or ordering.
-
-* **config:** register, replace, remove, list masked API keys and test token providers via `config credential` (`credentials` alias), with optional interactive setup, atomic private config storage, and config → environment → provider-file/CLI precedence.
-
-* **menubar:** show the affected models and usage windows on Codex and Claude reset-credit hover, with expiry and time remaining on a separate line.
-* **menubar:** open Terminal for the affected Codex or Claude account when its authentication warning is clicked.
-* **menubar:** open Antigravity's interactive logout/sign-in flow from its **WARN** badge and recheck quota after reconnection without waiting for the auth backoff.
-* **menubar:** offer a restart after a successful oct update ([096be62](https://github.com/suho-han/one-click-ai-tools/commit/096be62))
 * **menubar:** replace the text title modes with two icon-only choices, the most-used provider or all providers side by side, picked in Settings from live rendered previews (`oct` / `compact` values unchanged).
 * **menubar:** replace the provider checkboxes in Settings with selectable tiles that show every remaining usage window, including per-account rows.
 * **menubar:** add logos and brand colors for Kimi, Qwen, MiniMax, Z.ai, DeepSeek, OpenRouter and Grok.
 * **menubar:** describe each menu bar display choice in Settings and let the single icon stay on a chosen provider instead of following the most used one.
 * **menubar:** show the most-used provider's logo in its brand color as the menu bar icon, with the outer octagon as a gauge of that provider's remaining weekly quota.
 * **usage:** add `history.activity_24h` to `oct usage --json`, the weekly-window increase over the last 24 hours.
+* **menubar:** move refresh status into popover header ([8cf769d](https://github.com/suho-han/one-click-ai-tools/commit/8cf769d))
+* **menubar:** add usage refresh rate setting ([8ec05cb](https://github.com/suho-han/one-click-ai-tools/commit/8ec05cb))
+* **menubar:** draw oct logo as status bar icon ([1821fbb](https://github.com/suho-han/one-click-ai-tools/commit/1821fbb))
+* **menubar:** add manual update check in Settings ([a51f98c](https://github.com/suho-han/one-click-ai-tools/commit/a51f98c))
+* **menubar:** offer Re-auth for supported provider sessions ([f50319a](https://github.com/suho-han/one-click-ai-tools/commit/f50319a))
+* **cli:** keep a local run log of oct invocations ([f870c3b](https://github.com/suho-han/one-click-ai-tools/commit/f870c3b))
+* **analytics:** accept feedback log bundles at /v1/feedback/report ([6162bc9](https://github.com/suho-han/one-click-ai-tools/commit/6162bc9))
+
+### Bug Fixes
+
+* **menubar:** drop the unnamed button from provider tiles without a version ([d947c1f](https://github.com/suho-han/one-click-ai-tools/commit/d947c1f))
+* **usage:** show Gemini 5h as exhausted when weekly quota is spent ([035be3e](https://github.com/suho-han/one-click-ai-tools/commit/035be3e))
+* **menubar:** check for releases every hour instead of five minutes ([6a0ea3c](https://github.com/suho-han/one-click-ai-tools/commit/6a0ea3c))
+* **menubar:** preserve last snapshot when refresh fails ([aa91de1](https://github.com/suho-han/one-click-ai-tools/commit/aa91de1))
+* **menubar:** resolve oct-beta for beta helper builds ([bb58831](https://github.com/suho-han/one-click-ai-tools/commit/bb58831))
+* **statusline:** cache zsh prompt segment with background refresh ([c220380](https://github.com/suho-han/one-click-ai-tools/commit/c220380))
+* **statusline:** escape Waybar JSON with encoding/json ([16464f4](https://github.com/suho-han/one-click-ai-tools/commit/16464f4))
+* **installer:** harden install script and disclose remote defaults ([34fc3e8](https://github.com/suho-han/one-click-ai-tools/commit/34fc3e8))
+* **menubar:** narrow stop target matching to helper and oct paths ([8f3351c](https://github.com/suho-han/one-click-ai-tools/commit/8f3351c))
+* **syscmd:** bound system utility subprocesses with timeouts ([d6edafb](https://github.com/suho-han/one-click-ai-tools/commit/d6edafb))
+* **usage:** keep full messages in JSON output and use command writer ([1b4366d](https://github.com/suho-han/one-click-ai-tools/commit/1b4366d))
+* **analytics:** rate limit ingestion per client IP ([07f778d](https://github.com/suho-han/one-click-ai-tools/commit/07f778d))
+* **usage:** honor cancellation in Copilot session log scan ([893a9e9](https://github.com/suho-han/one-click-ai-tools/commit/893a9e9))
+* **notify:** escape notification payloads safely on macOS and Windows ([d812be3](https://github.com/suho-han/one-click-ai-tools/commit/d812be3))
+* **menubar:** improve badge contrast, tooltips and loading states ([573b147](https://github.com/suho-han/one-click-ai-tools/commit/573b147))
+* **monitor:** render responsive output and report snapshot failures ([466c704](https://github.com/suho-han/one-click-ai-tools/commit/466c704))
+* **ui:** fit usage cards to the terminal display width ([fcf405d](https://github.com/suho-han/one-click-ai-tools/commit/fcf405d))
+* **usage:** reconnect Antigravity without signing out shared sessions ([58536ab](https://github.com/suho-han/one-click-ai-tools/commit/58536ab))
+* **feedback:** limit log collection and redact recorded errors ([7470cf8](https://github.com/suho-han/one-click-ai-tools/commit/7470cf8))
+
+### [0.1.12](https://github.com/suho-han/one-click-ai-tools/compare/v0.1.11...v0.1.12) (2026-12-12)
+
+### Features
+
+* **config:** manage masked API keys beneath their tool rows, with an alphabetical trailing group for standalone providers and expandable set/test/remove actions. Preserve tool selection and expanded sections across actions; keep per-provider test markers and a persistent, redacted, width-truncated last-test line above picker help. Key changes clear the row verdict; the last-test line remains until a newer test. Credential rows never enter tool selection or ordering.
+* **config:** register, replace, remove, list masked API keys and test token providers via `config credential` (`credentials` alias), with optional interactive setup, atomic private config storage, and config → environment → provider-file/CLI precedence.
+* **menubar:** show the affected models and usage windows on Codex and Claude reset-credit hover, with expiry and time remaining on a separate line.
+* **menubar:** open Terminal for the affected Codex or Claude account when its authentication warning is clicked.
+* **menubar:** open Antigravity's interactive logout/sign-in flow from its **WARN** badge and recheck quota after reconnection without waiting for the auth backoff.
+* **menubar:** install the Swift helper as an app bundle ([0754881](https://github.com/suho-han/one-click-ai-tools/commit/0754881))
+* **statusline:** add zsh integration and plugin installation ([bf052f8](https://github.com/suho-han/one-click-ai-tools/commit/bf052f8))
+* **completion:** add bash, zsh, and fish scripts ([ac7ec4f](https://github.com/suho-han/one-click-ai-tools/commit/ac7ec4f))
 
 ### Bug Fixes
 
 * **usage:** read Antigravity quota with the login-free `agy usage` subcommand (agy 1.5.22+) instead of `agy --print /usage`, which opened a Google sign-in page in the browser on every refresh that found no session, even without a controlling terminal. Older agy releases are no longer launched for usage; the row asks to update agy.
-
 * **usage:** open Antigravity sign-in directly during reconnect, without a manual `/logout`.
 * **menubar:** offer re-login only for confirmed OAuth failures and prevent a second Codex credit spend during the first spend and follow-up refresh.
+* **usage:** isolate Claude cache and backoff by OAuth credential, honor the server's retry deadline, and keep last-confirmed reset credits through failed or incomplete refreshes until confirmed otherwise or expired.
+* **update:** replace a running oct.exe during Windows self-update ([d1a4771](https://github.com/suho-han/one-click-ai-tools/commit/d1a4771))
+* **notify:** preserve invalid alert state and report delivery failures ([20dd38f](https://github.com/suho-han/one-click-ai-tools/commit/20dd38f))
+* **monitor:** exit after piped output and retain complete snapshots ([0b17b31](https://github.com/suho-han/one-click-ai-tools/commit/0b17b31))
+* **usage:** preserve Claude windows during fallback and check display parity ([10635c4](https://github.com/suho-han/one-click-ai-tools/commit/10635c4))
+* **schedule:** skip unattended installs and verify task removal ([464bffa](https://github.com/suho-han/one-click-ai-tools/commit/464bffa))
+* **menubar:** show Codex 5h and Claude Fable weekly in Swift popover ([7931bf4](https://github.com/suho-han/one-click-ai-tools/commit/7931bf4))
+* **usage:** keep zero Claude windows and add Fable weekly bucket ([0842c90](https://github.com/suho-han/one-click-ai-tools/commit/0842c90))
+* **menubar:** count only oct menubar processes as running instances ([20be123](https://github.com/suho-han/one-click-ai-tools/commit/20be123))
+* **usage:** surface all Antigravity quota windows and models ([65d36a6](https://github.com/suho-han/one-click-ai-tools/commit/65d36a6))
+
+### [0.1.11](https://github.com/suho-han/one-click-ai-tools/compare/v0.1.10...v0.1.11) (2026-11-22)
+
+### Bug Fixes
+
 * **menubar:** refuse a Codex reset credit spend if the account or credentials no longer match the usage snapshot.
 * **menubar:** follow the CLI's stable or beta release channel, including newer prereleases of the same version.
-* **usage:** isolate Claude cache and backoff by OAuth credential, honor the server's retry deadline, and keep last-confirmed reset credits through failed or incomplete refreshes until confirmed otherwise or expired.
+
+### [0.1.10](https://github.com/suho-han/one-click-ai-tools/compare/v0.1.9...v0.1.10) (2026-11-14)
+
+### Features
+
+* **menubar:** restart the menubar after oct update ([acd8503](https://github.com/suho-han/one-click-ai-tools/commit/acd8503))
+* **statusline:** pick a target interactively when none is given ([2408012](https://github.com/suho-han/one-click-ai-tools/commit/2408012))
+* **config:** choose browser or device auth for codex login ([329a508](https://github.com/suho-han/one-click-ai-tools/commit/329a508))
+* **statusline:** generate statusbar configs and plugin files ([2297c62](https://github.com/suho-han/one-click-ai-tools/commit/2297c62))
+* **usage:** record local history and forecast quota exhaustion ([68eeca3](https://github.com/suho-han/one-click-ai-tools/commit/68eeca3))
+
+### [0.1.9](https://github.com/suho-han/one-click-ai-tools/compare/v0.1.8...v0.1.9) (2026-11-14)
+
+### Features
+
+* **menubar:** offer a restart after a successful oct update ([096be62](https://github.com/suho-han/one-click-ai-tools/commit/096be62))
+* **menubar:** opt-in automatic oct update installation ([e30d889](https://github.com/suho-han/one-click-ai-tools/commit/e30d889))
+
+### Bug Fixes
+
 * **menubar:** keep the helper version marker alive in release builds ([d9f2423](https://github.com/suho-han/one-click-ai-tools/commit/d9f2423))
 
 ### [0.1.8](https://github.com/suho-han/one-click-ai-tools/compare/v0.1.7...v0.1.8) (2026-10-17)
