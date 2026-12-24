@@ -63,7 +63,11 @@ func probeCommandOutput(ctx context.Context, timeout time.Duration, name string,
 	defer cancel()
 
 	cmd := execenv.CommandContext(runCtx, name, args...)
+	// Bound the wait only. The probe stays in oct's process group, so Ctrl-C
+	// and launchd's job cleanup still reach it.
+	cmd.WaitDelay = execenv.DefaultWaitDelay
 	out, err := cmd.CombinedOutput()
+	err = execenv.IgnoreWaitDelay(cmd, err)
 	if err != nil && runCtx.Err() == context.DeadlineExceeded {
 		return out, fmt.Errorf("timed out after %s", timeout)
 	}
