@@ -21,3 +21,5 @@ oct config account add kimi personal ~/.kimi-code-alt   # or specify the home di
 oct config account list                                 # show registered accounts
 oct config account remove codex work                    # unregister an account
 ```
+
+You can also add, edit (name/home), or remove accounts in macOS menubar **Settings → Providers → Accounts**. Changes save with **Save changes**, and the reconnect button on a saved account opens Terminal login via `oct menubar reconnect <provider>:<name>` (`key`/`env` credential entries are not exposed in Settings and stay preserved).

@@ -339,6 +339,108 @@ struct AlertSettings: Codable, Equatable {
     }
 }
 
+/// One extra usage account registered under `accounts.<provider>` in
+/// `~/.oct/config.yaml`. The Settings draft edits this list and sends it back
+/// through `config update --payload`; reserved key/env entries are never
+/// exposed to this surface so they cannot be overwritten.
+struct ConfigAccount: Codable, Equatable, Identifiable {
+    var provider: String
+    var name: String
+    var home: String
+
+    var id: String { "\(provider):\(name)" }
+    var label: String { "\(provider):\(name)" }
+
+    /// Providers whose accounts can be logged in again through
+    /// `oct menubar reconnect <provider>:<name>`.
+    var supportsReconnect: Bool {
+        provider == "codex" || provider == "kimi" || provider == "grok"
+    }
+
+    static let supportedProviders = ["codex", "kimi", "qwen", "grok"]
+    static let providerLabels: [String: String] = [
+        "codex": "Codex",
+        "kimi": "Kimi",
+        "qwen": "Qwen",
+        "grok": "Grok",
+    ]
+
+    init(provider: String, name: String, home: String) {
+        self.provider = provider
+        self.name = name
+        self.home = home
+    }
+
+    /// Trims and lowercases the identity, and derives the CLI's default home
+    /// (`~/.<provider>-<sanitized-name>`) when the field is left empty.
+    static func normalized(provider: String, name: String, home: String) -> ConfigAccount {
+        let provider = provider.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let trimmedHome = home.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedHome = trimmedHome.isEmpty ? suggestedHome(provider: provider, name: name) : trimmedHome
+        return ConfigAccount(provider: provider, name: name, home: resolvedHome)
+    }
+
+    static func suggestedHome(provider: String, name: String) -> String {
+        let provider = provider.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return "~/.\(provider)-\(homeSegment(trimmedName))"
+    }
+
+    /// Mirrors the CLI's ValidateAccountAlias pattern:
+    /// `^[a-z0-9][a-z0-9*\-_.]{0,31}$`.
+    static func isValidAlias(_ name: String) -> Bool {
+        let scalars = Array(name.unicodeScalars)
+        guard (1...32).contains(scalars.count) else { return false }
+        func isAlphaNumeric(_ value: UInt32) -> Bool {
+            (value >= 97 && value <= 122) || (value >= 48 && value <= 57)
+        }
+        guard isAlphaNumeric(scalars[0].value) else { return false }
+        return scalars.dropFirst().allSatisfy { scalar in
+            let value = scalar.value
+            return isAlphaNumeric(value) || value == 42 || value == 45 || value == 95 || value == 46
+        }
+    }
+
+    /// Validation for the editor sheet. `replacing` is the account the sheet
+    /// opened for, so keeping its own identity does not count as a duplicate.
+    static func validationError(
+        provider: String,
+        name: String,
+        home: String,
+        existing: [ConfigAccount],
+        replacing original: ConfigAccount?
+    ) -> String? {
+        let candidate = normalized(provider: provider, name: name, home: home)
+        guard supportedProviders.contains(candidate.provider) else {
+            return "Choose one of the supported providers (codex, kimi, qwen, grok)."
+        }
+        guard isValidAlias(candidate.name) else {
+            return "Account name must be 1–32 lowercase letters, digits, '*', '-', '_' or '.', starting with a letter or digit."
+        }
+        let others = existing.filter { $0.id != original?.id }
+        if others.contains(where: { $0.id == candidate.id }) {
+            return "Account \(candidate.label) already exists."
+        }
+        return nil
+    }
+
+    /// Mirrors the CLI's sanitizeHomeSegment for derived home directories.
+    private static func homeSegment(_ value: String) -> String {
+        var out = ""
+        for scalar in value.unicodeScalars {
+            switch scalar.value {
+            case 97...122, 48...57, 46, 45, 95:
+                out.unicodeScalars.append(scalar)
+            default:
+                out.append("-")
+            }
+        }
+        let trimmed = out.trimmingCharacters(in: CharacterSet(charactersIn: "-."))
+        return trimmed.isEmpty ? "account" : trimmed
+    }
+}
+
 struct ConfigurationSnapshot: Codable, Equatable {
     let configFile: String
     let menubarTitleMode: MenubarTitleMode
@@ -352,6 +454,7 @@ struct ConfigurationSnapshot: Codable, Equatable {
     /// into the snapshot (in lockstep with the draft) without a re-probe.
     var tools: [ConfigTool]
     let alert: AlertSettings
+    let accounts: [ConfigAccount]
 
     enum CodingKeys: String, CodingKey {
         case configFile = "config_file"
@@ -364,6 +467,7 @@ struct ConfigurationSnapshot: Codable, Equatable {
         case agentUpdateSchedule = "agent_update_schedule"
         case tools
         case alert
+        case accounts
     }
 
     init(
@@ -376,7 +480,8 @@ struct ConfigurationSnapshot: Codable, Equatable {
         sessionRefreshHour: Int,
         agentUpdateSchedule: AgentUpdateSchedule = .off,
         tools: [ConfigTool],
-        alert: AlertSettings = .goDefaults
+        alert: AlertSettings = .goDefaults,
+        accounts: [ConfigAccount] = []
     ) {
         self.configFile = configFile
         self.menubarTitleMode = menubarTitleMode
@@ -388,6 +493,7 @@ struct ConfigurationSnapshot: Codable, Equatable {
         self.agentUpdateSchedule = agentUpdateSchedule
         self.tools = tools
         self.alert = alert
+        self.accounts = accounts
     }
 
     init(from decoder: Decoder) throws {
@@ -402,7 +508,8 @@ struct ConfigurationSnapshot: Codable, Equatable {
             sessionRefreshHour: try container.decode(Int.self, forKey: .sessionRefreshHour),
             agentUpdateSchedule: try container.decodeIfPresent(AgentUpdateSchedule.self, forKey: .agentUpdateSchedule) ?? .off,
             tools: try container.decode([ConfigTool].self, forKey: .tools),
-            alert: try container.decodeIfPresent(AlertSettings.self, forKey: .alert) ?? .goDefaults
+            alert: try container.decodeIfPresent(AlertSettings.self, forKey: .alert) ?? .goDefaults,
+            accounts: try container.decodeIfPresent([ConfigAccount].self, forKey: .accounts) ?? []
         )
     }
 
@@ -469,6 +576,7 @@ struct ConfigurationUpdatePayload: Codable, Equatable {
     let agentUpdateSchedule: AgentUpdateSchedule
     let agentOrder: [String]
     let alert: AlertSettings
+    let accounts: [ConfigAccount]
 
     enum CodingKeys: String, CodingKey {
         case enabledTools = "enabled_tools"
@@ -481,6 +589,7 @@ struct ConfigurationUpdatePayload: Codable, Equatable {
         case agentUpdateSchedule = "agent_update_schedule"
         case agentOrder = "agent_order"
         case alert
+        case accounts
     }
 }
 
@@ -495,6 +604,7 @@ struct ConfigurationDraft: Equatable {
     var agentUpdateSchedule: AgentUpdateSchedule
     var tools: [ConfigTool]
     var alert: AlertSettings
+    var accounts: [ConfigAccount]
 
     init(snapshot: ConfigurationSnapshot) {
         configFile = snapshot.configFile
@@ -507,6 +617,7 @@ struct ConfigurationDraft: Equatable {
         agentUpdateSchedule = snapshot.agentUpdateSchedule
         tools = snapshot.tools
         alert = snapshot.alert
+        accounts = snapshot.accounts
     }
 
     var hasEnabledTool: Bool {
@@ -540,6 +651,22 @@ struct ConfigurationDraft: Equatable {
     }
 
 
+    mutating func removeAccount(id: String) {
+        accounts.removeAll { $0.id == id }
+    }
+
+    /// Adds or updates an account in the draft. When editing, the original
+    /// identity is removed first so changing provider/name replaces the entry
+    /// instead of keeping a duplicate; a colliding existing identity is also
+    /// replaced after the editor's own duplicate validation has passed.
+    mutating func upsertAccount(_ account: ConfigAccount, replacing original: ConfigAccount? = nil) {
+        if let original {
+            accounts.removeAll { $0.id == original.id }
+        }
+        accounts.removeAll { $0.id == account.id }
+        accounts.append(account)
+    }
+
     mutating func revert(to snapshot: ConfigurationSnapshot) {
         self = ConfigurationDraft(snapshot: snapshot)
     }
@@ -555,7 +682,8 @@ struct ConfigurationDraft: Equatable {
             sessionRefreshHour: sessionRefreshHour,
             agentUpdateSchedule: agentUpdateSchedule,
             agentOrder: tools.map(\.binaryName),
-            alert: alert
+            alert: alert,
+            accounts: accounts
         )
     }
 }

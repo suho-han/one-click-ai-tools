@@ -62,6 +62,63 @@ func upsertAccount(provider, name, home string) (bool, error) {
 	return false, nil
 }
 
+// normalizeConfigAccountsUpdate validates the settings UI's editable account
+// list before any config value is mutated. Reserved key/env entries are not
+// exposed to the settings snapshot, so colliding with one is rejected instead
+// of silently taking over or dropping it.
+func normalizeConfigAccountsUpdate(raw []configAccountPayload) ([]usage.AccountEntry, error) {
+	reserved := map[string]bool{}
+	for _, entry := range usage.AccountConfigEntries() {
+		if entry.Key != "" || entry.Env != "" {
+			reserved[usage.AccountProviderName(entry.Provider, entry.Name)] = true
+		}
+	}
+	normalized := make([]usage.AccountEntry, 0, len(raw))
+	seen := map[string]bool{}
+	for _, item := range raw {
+		provider := strings.ToLower(strings.TrimSpace(item.Provider))
+		if !usage.ProviderSupportsAccounts(provider) {
+			return nil, fmt.Errorf("provider %s does not support multiple accounts (supported: codex, kimi, qwen, grok)", provider)
+		}
+		name := strings.ToLower(strings.TrimSpace(item.Name))
+		if err := usage.ValidateAccountAlias(name); err != nil {
+			return nil, err
+		}
+		home := strings.TrimSpace(item.Home)
+		if home == "" {
+			return nil, fmt.Errorf("home directory path must not be empty")
+		}
+		label := usage.AccountProviderName(provider, name)
+		if seen[label] {
+			return nil, fmt.Errorf("duplicate account %s", label)
+		}
+		if reserved[label] {
+			return nil, fmt.Errorf("account %s is already managed by a reserved credential entry", label)
+		}
+		seen[label] = true
+		normalized = append(normalized, usage.AccountEntry{Provider: provider, Name: name, Home: home})
+	}
+	return normalized, nil
+}
+
+// applyConfigAccountsEntries replaces the editable account list while keeping
+// reserved key/env entries untouched. Any legacy codex_accounts list is
+// folded into the rewritten accounts map (and emptied) so removing a legacy
+// entry from Settings cannot resurface through the legacy key.
+func applyConfigAccountsEntries(normalized []usage.AccountEntry) {
+	combined := make([]usage.AccountEntry, 0, len(normalized))
+	for _, entry := range usage.AccountConfigEntries() {
+		if entry.Key != "" || entry.Env != "" {
+			combined = append(combined, entry)
+		}
+	}
+	combined = append(combined, normalized...)
+	viper.Set("accounts", accountEntriesForConfig(combined))
+	if viper.Get("codex_accounts") != nil {
+		viper.Set("codex_accounts", []map[string]string{})
+	}
+}
+
 // runInteractiveLogin launches `codex login` with CODEX_HOME pointed at the
 // account home, handing the terminal over so the browser OAuth flow works
 // normally. Package-level var so tests can stub the spawn.

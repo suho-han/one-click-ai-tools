@@ -853,6 +853,7 @@ final class UsageSnapshotTests: XCTestCase {
             "agent_update_schedule",
             "agent_order",
             "alert",
+            "accounts",
         ])
         XCTAssertEqual(Set(alert.keys), [
             "enabled",
