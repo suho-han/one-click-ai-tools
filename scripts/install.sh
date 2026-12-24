@@ -26,6 +26,9 @@ SKIP_PATH=${OCT_INSTALL_SKIP_PATH:-0}
 # After the interactive part of the install, the darwin menubar helper is
 # launched automatically. Opt out with =0.
 RUN_MENUBAR=${OCT_INSTALL_RUN_MENUBAR:-1}
+# After installation, offer to star the repository (default no). Opt out with
+# OCT_INSTALL_ASK_STAR=0. A piped install never prompts.
+ASK_STAR=${OCT_INSTALL_ASK_STAR:-1}
 
 # shell_single_quote prints $1 as one POSIX single-quoted shell word.
 shell_single_quote() {
@@ -336,6 +339,44 @@ run_installed_config() {
     fi
 }
 
+# prompt_star_repo offers to star REPO after installation. Default is no, and
+# piped/non-interactive installs are never asked. When the gh CLI is
+# authenticated, star through the GitHub API so the user does not have to open
+# a browser; otherwise open the repository page instead. Best-effort: a
+# failure here never aborts the install.
+prompt_star_repo() {
+    if [ "$ASK_STAR" = "0" ]; then
+        return 0
+    fi
+    if [ ! -t 1 ] || ! : </dev/tty >/dev/tty 2>/dev/null; then
+        return 0
+    fi
+
+    printf "Star %s on GitHub? [y/N] " "$REPO"
+    IFS= read -r star_reply </dev/tty || star_reply=""
+    case "$star_reply" in
+        y|Y|yes|YES|Yes) ;;
+        *) return 0 ;;
+    esac
+
+    if command -v gh >/dev/null 2>&1 &&
+        gh api --method PUT "/user/starred/${REPO}" >/dev/null 2>&1; then
+        ui_done "Starred ${REPO} on GitHub"
+        return 0
+    fi
+
+    repo_url="https://github.com/${REPO}"
+    if [ "$os_name" = "darwin" ] && command -v open >/dev/null 2>&1; then
+        open "$repo_url" >/dev/null 2>&1 || true
+        ui_note "Opened ${repo_url}; press Star in the browser."
+    elif command -v xdg-open >/dev/null 2>&1; then
+        xdg-open "$repo_url" >/dev/null 2>&1 || true
+        ui_note "Opened ${repo_url}; press Star in the browser."
+    else
+        ui_note "Open ${repo_url} to star the repository."
+    fi
+}
+
 fail() {
     echo "one-click-ai-tools installer: $*" >&2
     exit 1
@@ -566,6 +607,7 @@ print_install_summary
 "${INSTALL_DIR}/${BIN_NAME}" --version || true
 ui_line "│"
 run_installed_config
+prompt_star_repo
 ui_line "│"
 launch_menubar_app
 ui_step "Quick reference: ${BIN_NAME} -h"

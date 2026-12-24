@@ -5,7 +5,6 @@ struct SettingsAboutTab: View {
     @ObservedObject var feedbackStore: FeedbackStore
     @ObservedObject private var installer: ReleaseUpdateInstaller
 
-    private static let repositoryURL = URL(string: "https://github.com/\(ReleaseUpdateMonitor.repo)")!
     private static let sponsorURL = URL(string: "https://github.com/sponsors/suho-han")!
 
     init(releaseMonitor: ReleaseUpdateMonitor, feedbackStore: FeedbackStore) {
@@ -21,8 +20,16 @@ struct SettingsAboutTab: View {
             description: "AI CLI usage, updates, and alerts from your menu bar."
         ) {
             LabeledContent("App version") {
-                Text(Self.versionLabel)
-                    .textSelection(.enabled)
+                HStack(spacing: 8) {
+                    Text(Self.versionLabel)
+                        .textSelection(.enabled)
+                    Link(destination: ProjectLinks.repository) {
+                        Label("Star", systemImage: "star")
+                            .font(.system(size: 11, weight: .medium))
+                    }
+                    .help("Star one-click-ai-tools on GitHub")
+                    .accessibilityLabel("Star one-click-ai-tools on GitHub")
+                }
             }
         }
 
@@ -78,7 +85,7 @@ struct SettingsAboutTab: View {
             systemImage: "link",
             description: "Source code and ways to support development."
         ) {
-            Link(destination: Self.repositoryURL) {
+            Link(destination: ProjectLinks.repository) {
                 Label("GitHub repository", systemImage: "chevron.left.forwardslash.chevron.right")
             }
             Link(destination: Self.sponsorURL) {
