@@ -7,7 +7,46 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+
+	"github.com/spf13/cobra"
+	"github.com/suho-han/one-click-ai-tools/internal/schedule"
 )
+
+// memoryScheduler keeps jobs in memory in place of the platform scheduler.
+type memoryScheduler struct {
+	jobs map[schedule.Task]schedule.CurrentSchedule
+	err  error
+}
+
+func (m *memoryScheduler) Enable(task schedule.Task, interval string, hour int) error {
+	if m.err != nil {
+		return m.err
+	}
+	if m.jobs == nil {
+		m.jobs = map[schedule.Task]schedule.CurrentSchedule{}
+	}
+	m.jobs[task] = schedule.CurrentSchedule{Enabled: true, Interval: interval, Hour: hour}
+	return nil
+}
+
+func (m *memoryScheduler) Disable(task schedule.Task) error {
+	if m.err != nil {
+		return m.err
+	}
+	delete(m.jobs, task)
+	return nil
+}
+
+func (m *memoryScheduler) Status(task schedule.Task) (string, error) {
+	if m.jobs[task].Enabled {
+		return "enabled", nil
+	}
+	return "disabled", nil
+}
+
+func (m *memoryScheduler) Describe(task schedule.Task) (schedule.CurrentSchedule, error) {
+	return m.jobs[task], nil
+}
 
 // TestMain points the whole package at a throwaway home. Commands under test
 // write usage history (~/.oct/state) and repoint a registered menubar
@@ -20,6 +59,9 @@ func TestMain(m *testing.M) {
 	stopMenubarInstancesCmd = func() (menubarStopResult, error) {
 		return menubarStopResult{}, errors.New("tests must not stop real menubar instances")
 	}
+	// Saving settings can register jobs, so no test reaches launchd or cron.
+	noScheduler := func() (schedule.Scheduler, error) { return &memoryScheduler{}, nil }
+	configScheduleScheduler, scheduleStatusScheduler = noScheduler, noScheduler
 	// Tests re-exec this binary as a helper process and may os.Exit there;
 	// those children keep the parent's home instead of leaking their own.
 	const isolatedEnv = "OCT_TEST_HOME_ISOLATED"
@@ -52,4 +94,12 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, "remove test home:", err)
 	}
 	os.Exit(code)
+}
+
+// allowConfigPicker lets a test drive the config picker without a terminal.
+func allowConfigPicker(t *testing.T) {
+	t.Helper()
+	orig := configPickerAvailable
+	t.Cleanup(func() { configPickerAvailable = orig })
+	configPickerAvailable = func(*cobra.Command) bool { return true }
 }

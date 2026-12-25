@@ -5,7 +5,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/spf13/viper"
 	"github.com/suho-han/one-click-ai-tools/internal/update"
 )
 
@@ -321,11 +320,7 @@ func AlertProviderNames() []string {
 			names = append(names, p.Name)
 		}
 	}
-	source := viper.GetStringSlice("enabled_tools")
-	if len(source) == 0 {
-		source = viper.GetStringSlice("agent_order")
-	}
-	for _, entry := range source {
+	for _, entry := range standaloneSource() {
 		for _, part := range strings.Split(strings.ToLower(entry), ",") {
 			part = strings.TrimSpace(part)
 			if part == "" {

@@ -93,7 +93,7 @@ func Run(ctx context.Context, opts ...Options) error {
 	}
 	emit := newEventEmitter(config.JSON, out)
 
-	enabledTools := viper.GetStringSlice("enabled_tools")
+	enabledTools := ConfiguredTools()
 	agentOrder := viper.GetStringSlice("agent_order")
 
 	orderedTools := GetOrderedTools(agentOrder)
@@ -110,7 +110,7 @@ func Run(ctx context.Context, opts ...Options) error {
 			emit.runDone(0)
 			return nil
 		}
-		fmt.Fprintln(out, "No tools selected for update.")
+		fmt.Fprintln(out, "No tools selected for update. Choose tools with: oct config")
 		return nil
 	}
 

@@ -76,7 +76,7 @@ func probeCommandOutput(ctx context.Context, timeout time.Duration, name string,
 
 func Refresh(opts RefreshOptions) []RefreshResult {
 	providers := opts.Providers
-	if len(providers) == 0 {
+	if providers == nil {
 		for _, tool := range update.Tools {
 			providers = append(providers, tool.BinaryName)
 		}

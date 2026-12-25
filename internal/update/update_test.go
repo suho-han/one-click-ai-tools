@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/spf13/viper"
 )
 
 func setTestHome(t *testing.T, home string) {
@@ -83,9 +85,35 @@ func TestToolFilteringFollowsOrderedNotEnabledOrder(t *testing.T) {
 func TestToolFilteringEmpty(t *testing.T) {
 	ordered := GetOrderedTools(nil)
 
-	result := GetFilteredTools([]string{}, ordered)
-	if len(result) != len(Tools) {
-		t.Fatalf("expected all %d tools when enabled is empty, got %d", len(Tools), len(result))
+	if result := GetFilteredTools([]string{}, ordered); len(result) != 0 {
+		t.Fatalf("empty selection returned %d tools", len(result))
+	}
+	if result := GetFilteredTools([]string{"zai", AllTools}, ordered); len(result) != len(Tools) {
+		t.Fatalf("all returned %d of %d tools", len(result), len(Tools))
+	}
+}
+
+func TestConfiguredToolsKeepsLegacyEmptyMeaningAll(t *testing.T) {
+	t.Cleanup(viper.Reset)
+	for _, tc := range []struct {
+		yaml string
+		all  bool
+		n    int
+	}{
+		{"menubar_title_mode: oct\n", true, 1},
+		{"enabled_tools: []\n", true, 1},
+		{"enabled_tools: []\nconfig_version: 2\n", false, 0},
+		{"enabled_tools: [claude]\n", false, 1},
+	} {
+		viper.Reset()
+		viper.SetConfigType("yaml")
+		if err := viper.ReadConfig(strings.NewReader(tc.yaml)); err != nil {
+			t.Fatal(err)
+		}
+		got := ConfiguredTools()
+		if AllToolsEnabled(got) != tc.all || len(got) != tc.n {
+			t.Errorf("%q: got %v", tc.yaml, got)
+		}
 	}
 }
 

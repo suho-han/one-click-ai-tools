@@ -144,7 +144,7 @@ func parseConfigUpdatePayload(raw string) (configUpdatePayload, error) {
 // snapshotToolOrder resolves the agent_order and enabled_tools config values
 // into the snapshot's ordered entries. agent_order entries come first (raw
 // values may carry several comma-joined names), then the whole catalog when
-// enabled_tools is unset, then any enabled_tools entry agent_order missed.
+// enabled_tools selects all or none, then any enabled_tools entry agent_order missed.
 // A settings save round-trips this list, so a dropped entry would silently
 // shrink the effective enabled set — every source must surface.
 func snapshotToolOrder(rawOrder, enabledTools []string) (agentOrder []string, tools []configToolStatus) {
@@ -197,9 +197,9 @@ func snapshotToolOrder(rawOrder, enabledTools []string) (agentOrder []string, to
 	for _, part := range splitConfigEntries(rawOrder) {
 		lookup(part)
 	}
-	// An unset enabled_tools means "every installable tool", so the whole
-	// catalog must surface.
-	if len(enabledTools) == 0 {
+	// With every tool or none enabled, the list names no tool, so the whole
+	// catalog must surface for the settings UI to choose from.
+	if update.AllToolsEnabled(enabledTools) || len(splitConfigEntries(enabledTools)) == 0 {
 		for _, tool := range orderedTools {
 			appendTool(tool)
 		}
@@ -235,15 +235,19 @@ func buildConfigSnapshot(configFile string) (configSnapshot, error) {
 	if err != nil {
 		return configSnapshot{}, err
 	}
-	agentOrder, tools := snapshotToolOrder(viper.GetStringSlice("agent_order"), viper.GetStringSlice("enabled_tools"))
+	refresh, err := buildSessionRefreshSnapshot()
+	if err != nil {
+		return configSnapshot{}, err
+	}
+	agentOrder, tools := snapshotToolOrder(viper.GetStringSlice("agent_order"), update.ConfiguredTools())
 
 	return configSnapshot{
 		ConfigFile:             configFile,
 		MenubarTitleMode:       normalizedMenubarTitleMode(viper.GetString("menubar_title_mode")),
 		MenubarRefreshInterval: normalizedMenubarRefreshInterval(viper.GetString("menubar_refresh_interval")),
-		SessionRefreshEnabled:  viper.GetBool("session_refresh_enabled"),
-		SessionRefreshInterval: normalizedConfigRefreshInterval(viper.GetString("session_refresh_interval")),
-		SessionRefreshHour:     normalizedConfigRefreshHour(viper.GetInt("session_refresh_hour")),
+		SessionRefreshEnabled:  refresh.Enabled,
+		SessionRefreshInterval: refresh.Interval,
+		SessionRefreshHour:     refresh.Hour,
 		TelemetryEnabled:       viper.GetBool("telemetry_enabled"),
 		AgentUpdateSchedule:    agentUpdateSchedule,
 		AgentOrder:             agentOrder,
@@ -281,6 +285,70 @@ func buildAgentUpdateScheduleSnapshot() (configScheduleSnapshot, error) {
 	return configScheduleSnapshot{Enabled: state.Enabled, Interval: state.Interval, Hour: hour}, nil
 }
 
+// buildSessionRefreshSnapshot reports the job that is actually registered, so
+// the settings toggle agrees with "oct schedule" and an unrelated save cannot
+// turn a job on or off. The saved timing fills in what the platform cannot
+// report.
+func buildSessionRefreshSnapshot() (configScheduleSnapshot, error) {
+	scheduler, err := configScheduleScheduler()
+	if err != nil {
+		return configScheduleSnapshot{}, fmt.Errorf("scheduler unavailable: %w", err)
+	}
+	state, err := scheduler.Describe(schedule.SessionRefreshTask)
+	if err != nil {
+		return configScheduleSnapshot{}, fmt.Errorf("failed to read the current session-refresh schedule: %w", err)
+	}
+	snapshot := configScheduleSnapshot{
+		Enabled:  state.Enabled,
+		Interval: normalizedConfigRefreshInterval(viper.GetString("session_refresh_interval")),
+		Hour:     normalizedConfigRefreshHour(viper.GetInt("session_refresh_hour")),
+	}
+	if state.Enabled && state.Interval != "" {
+		snapshot.Interval = state.Interval
+		if schedule.IntervalUsesHour(state.Interval) {
+			snapshot.Hour = state.Hour
+		}
+	}
+	return snapshot, nil
+}
+
+// applySessionRefreshUpdate registers or removes the session-refresh job to
+// match a settings save. It runs before the payload reaches viper, because it
+// compares with the saved timing.
+func applySessionRefreshUpdate(payload configUpdatePayload) (undo func() error, err error) {
+	undo = func() error { return nil }
+	if payload.SessionRefreshEnabled == nil && payload.SessionRefreshInterval == "" && payload.SessionRefreshHour == nil {
+		return undo, nil
+	}
+	current, err := buildSessionRefreshSnapshot()
+	if err != nil {
+		return nil, err
+	}
+	desired := current
+	if payload.SessionRefreshEnabled != nil {
+		desired.Enabled = *payload.SessionRefreshEnabled
+	}
+	if interval, ok, err := normalizeConfigUpdateInterval(payload.SessionRefreshInterval); err != nil {
+		return nil, err
+	} else if ok {
+		desired.Interval = interval
+	}
+	if hour, ok, err := normalizeConfigUpdateHour(payload.SessionRefreshHour); err != nil {
+		return nil, err
+	} else if ok {
+		desired.Hour = hour
+	}
+	if desired == current || (!desired.Enabled && !current.Enabled) ||
+		(desired.Enabled && current.Enabled && desired.Interval == current.Interval && !schedule.IntervalUsesHour(desired.Interval)) {
+		return undo, nil
+	}
+	scheduler, err := configScheduleScheduler()
+	if err != nil {
+		return nil, fmt.Errorf("scheduler unavailable: %w", err)
+	}
+	return setSessionRefreshJob(scheduler, desired.Enabled, desired.Interval, desired.Hour)
+}
+
 // applyConfigUpdateAndSave restores the platform schedule when config
 // persistence fails. The scheduler is a separate store, so a failed save
 // must not leave an apparently rejected automatic update enabled.
@@ -302,11 +370,15 @@ func applyConfigUpdateAndSave(payload configUpdatePayload) error {
 			return fmt.Errorf("cannot change an agent-update schedule with an unknown interval through config update")
 		}
 	}
-	if err := applyConfigUpdate(payload); err != nil {
+	undoSessionRefresh, err := applySessionRefreshUpdate(payload)
+	if err != nil {
 		return err
 	}
+	if err := applyConfigUpdate(payload); err != nil {
+		return errors.Join(err, undoSessionRefresh())
+	}
 	if err := writeConfig(); err != nil {
-		saveErr := fmt.Errorf("failed to write config: %w", err)
+		saveErr := errors.Join(fmt.Errorf("failed to write config: %w", err), undoSessionRefresh())
 		if scheduler == nil {
 			return saveErr
 		}
@@ -369,7 +441,7 @@ func applyConfigUpdate(payload configUpdatePayload) error {
 	}
 
 	if shouldSetTools {
-		viper.Set("enabled_tools", normalizedTools)
+		setEnabledTools(normalizedTools)
 	}
 	if shouldSetOrder {
 		viper.Set("agent_order", agentOrder)
@@ -456,7 +528,7 @@ func applyAgentUpdateScheduleUpdate(payload *configScheduleUpdatePayload) error 
 }
 
 func configToolEnabled(enabledTools []string, tool update.Tool) bool {
-	if len(enabledTools) == 0 {
+	if update.AllToolsEnabled(enabledTools) {
 		return true
 	}
 	// Comma-joined entries are legal config values (GetStringSlice keeps
@@ -473,9 +545,6 @@ func configToolEnabled(enabledTools []string, tool update.Tool) bool {
 func normalizeConfigUpdateTools(rawTools []string) ([]string, bool, error) {
 	if rawTools == nil {
 		return nil, false, nil
-	}
-	if len(rawTools) == 0 {
-		return nil, false, fmt.Errorf("enabled_tools must include at least one provider")
 	}
 	normalized := make([]string, 0, len(rawTools))
 	seen := map[string]bool{}
@@ -614,10 +683,10 @@ func canonicalConfigProvider(rawTool string) (string, bool) {
 }
 
 // standaloneProviderEnabled follows usage's opt-in authority: when
-// enabled_tools is empty, agent_order opts standalone providers in.
+// every tool is enabled, agent_order opts standalone providers in too.
 func standaloneProviderEnabled(enabledTools, agentOrder []string, p usage.Provider) bool {
-	if len(enabledTools) == 0 {
-		enabledTools = agentOrder
+	if update.AllToolsEnabled(enabledTools) {
+		enabledTools = append(append([]string{}, enabledTools...), agentOrder...)
 	}
 	for _, part := range splitConfigEntries(enabledTools) {
 		if resolved, ok := usage.LookupStandalone(part); ok && resolved.Name == p.Name {

@@ -50,7 +50,7 @@ func SelectedTools() []update.Tool {
 	if len(order) == 0 {
 		order = defaultProviderOrder()
 	}
-	enabledTools := viper.GetStringSlice("enabled_tools")
+	enabledTools := update.ConfiguredTools()
 	orderedTools := update.GetOrderedTools(order)
 	return update.GetFilteredTools(enabledTools, orderedTools)
 }
@@ -316,9 +316,9 @@ func orderedRequestedNames() []string {
 }
 
 // standaloneAllowedJobs resolves which standalone providers are opted in.
-// A non-empty enabled_tools list is authoritative (the settings UI unchecks a
+// An explicit enabled_tools list is authoritative (the settings UI unchecks a
 // provider by removing it from enabled_tools while keeping agent_order
-// intact); with enabled_tools empty, listing the provider in agent_order opts
+// intact); with every tool enabled, listing the provider in agent_order opts
 // it in. Returns a set of job labels.
 func standaloneAllowedJobs(standaloneJobs map[string]fetchJob) map[string]bool {
 	allowed := make(map[string]bool, len(standaloneJobs))
@@ -330,13 +330,20 @@ func standaloneAllowedJobs(standaloneJobs map[string]fetchJob) map[string]bool {
 	return allowed
 }
 
+// standaloneSource lists the config entries that opt standalone providers in:
+// enabled_tools, plus agent_order when every tool is enabled.
+func standaloneSource() []string {
+	enabled := update.ConfiguredTools()
+	if !update.AllToolsEnabled(enabled) {
+		return enabled
+	}
+	return append(append([]string{}, enabled...), viper.GetStringSlice("agent_order")...)
+}
+
 // standaloneAllowedNames returns the canonical names of opted-in standalone
 // providers, using the same authority rule as standaloneAllowedJobs.
 func standaloneAllowedNames() map[string]bool {
-	source := viper.GetStringSlice("enabled_tools")
-	if len(source) == 0 {
-		source = viper.GetStringSlice("agent_order")
-	}
+	source := standaloneSource()
 	allowed := make(map[string]bool)
 	for _, entry := range source {
 		for _, part := range strings.Split(strings.ToLower(entry), ",") {
