@@ -26,7 +26,7 @@ type telemetryInvocation struct {
 const analyticsNotice = "oct: Usage analytics is on (self-hosted server; random installation ID, command names, selected provider families, device product family, OS/version, timing and outcome). No prompts, credentials, arguments or error text; IPs are not stored in analytics. Disable: oct config set telemetry-enabled false or DO_NOT_TRACK=1."
 
 func telemetryAllowedSetting(enabled bool) bool {
-	if telemetry.Endpoint == "" || !enabled || os.Getenv("DO_NOT_TRACK") == "1" {
+	if telemetry.Endpoint == "" || !enabled || doNotTrack() {
 		return false
 	}
 	if ci := strings.TrimSpace(os.Getenv("CI")); ci != "" && ci != "0" && !strings.EqualFold(ci, "false") {
@@ -36,6 +36,15 @@ func telemetryAllowedSetting(enabled bool) bool {
 		if _, err := strconv.ParseBool(raw); err != nil {
 			return false
 		}
+	}
+	return true
+}
+
+// doNotTrack honors any DO_NOT_TRACK value except an explicit "off" one.
+func doNotTrack() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("DO_NOT_TRACK"))) {
+	case "", "0", "false", "no", "off":
+		return false
 	}
 	return true
 }
@@ -72,7 +81,11 @@ func beginCommandTelemetry(cmd *cobra.Command, _ []string) {
 		inv.configPath = filepath.Join(home, ".oct", "config.yaml")
 	}
 	if isTerminalPrompt(cmd.InOrStdin(), cmd.ErrOrStderr()) && (commandEligible(cmd) || cmd == configCmd) {
-		showAnalyticsNotice(cmd, home)
+		// Nothing is sent by the run that first shows the notice, so there is
+		// time to opt out.
+		if showAnalyticsNotice(cmd, home) {
+			return
+		}
 	}
 	if !commandEligible(cmd) {
 		return
@@ -130,7 +143,7 @@ func commandEligible(cmd *cobra.Command) bool {
 			return false
 		}
 	}
-	if cmd.Name() == "help" || cmd.Name() == "completion" {
+	if cmd.Name() == "help" || cmd == versionCmd || cmd.Name() == "completion" {
 		return false
 	}
 	if cmd == usageCmd {
@@ -153,20 +166,23 @@ func commandEligible(cmd *cobra.Command) bool {
 	return true
 }
 
-func showAnalyticsNotice(cmd *cobra.Command, home string) {
+// showAnalyticsNotice prints the notice once per home and reports whether it
+// did so now.
+func showAnalyticsNotice(cmd *cobra.Command, home string) bool {
 	dir := filepath.Join(home, ".oct", "telemetry")
 	marker := filepath.Join(dir, "notice-v1")
 	if _, err := os.Lstat(marker); err == nil || !os.IsNotExist(err) {
-		return
+		return false
 	}
 	if _, err := fmt.Fprintln(cmd.ErrOrStderr(), analyticsNotice); err != nil {
-		return
+		return true
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return
+		return true
 	}
 	file, err := os.OpenFile(marker, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err == nil {
 		_ = file.Close()
 	}
+	return true
 }

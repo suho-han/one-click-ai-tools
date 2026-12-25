@@ -11,7 +11,7 @@ var completionShells = []string{"bash", "zsh", "fish"}
 
 var completionCmd = &cobra.Command{
 	Use:       "completion <bash|zsh|fish>",
-	Short:     "Print a shell completion script",
+	Short:     "⌨️ Print a shell completion script",
 	GroupID:   "maintenance",
 	Args:      cobra.MaximumNArgs(1),
 	ValidArgs: completionShells,

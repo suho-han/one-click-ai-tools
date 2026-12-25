@@ -77,8 +77,8 @@ func TestRunCLISuccessExitsZeroWithCleanStderr(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit code = %d, want 0 (stderr: %s)", code, stderr.String())
 	}
-	if !strings.Contains(stdout.String(), "ThresholdPct") {
-		t.Fatalf("stdout = %q, want alert config JSON", stdout.String())
+	if !strings.Contains(stdout.String(), "threshold_percent: ") {
+		t.Fatalf("stdout = %q, want alert config", stdout.String())
 	}
 	if stderr.Len() != 0 {
 		t.Fatalf("stderr = %q, want empty", stderr.String())

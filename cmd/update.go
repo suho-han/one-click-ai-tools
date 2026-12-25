@@ -293,8 +293,7 @@ func confirmSelfUpdate(cmd *cobra.Command, current, latest string) (bool, error)
 	in := cmd.InOrStdin()
 	out := cmd.OutOrStdout()
 	if !isTerminalPrompt(in, out) {
-		fmt.Fprintln(out, "Non-interactive shell detected. Run `oct update --yes` to install it.")
-		return false, nil
+		return false, errors.New("nothing was installed: this is a non-interactive shell; run `oct update --yes`")
 	}
 
 	fmt.Fprintf(out, "Update oct from %s to %s? [y/N]: ", current, latest)
@@ -313,8 +312,7 @@ func confirmSelfUpdate(cmd *cobra.Command, current, latest string) (bool, error)
 func confirmBrewUpgrade(cmd *cobra.Command) (bool, error) {
 	out := cmd.OutOrStdout()
 	if !isTerminalPrompt(cmd.InOrStdin(), out) {
-		fmt.Fprintln(out, "Non-interactive shell detected. Run `oct update --yes` to upgrade via Homebrew.")
-		return false, nil
+		return false, errors.New("nothing was upgraded: this is a non-interactive shell; run `oct update --yes` to upgrade via Homebrew")
 	}
 
 	fmt.Fprintln(out, "oct is managed by Homebrew — this runs `brew upgrade one-click-tools`.")

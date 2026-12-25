@@ -49,9 +49,10 @@ func exitCodeFor(err error) int {
 }
 
 var statuslineCmd = &cobra.Command{
-	Use:   "statusline",
-	Short: "Generate statusbar configs and plugins (waybar, polybar, SwiftBar, xbar, zsh)",
-	Args:  cobra.NoArgs,
+	Use:     "statusline",
+	GroupID: "maintenance",
+	Short:   "📟 Generate statusbar configs and plugins (waybar, polybar, SwiftBar, xbar, zsh)",
+	Args:    cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		out := cmd.OutOrStdout()
 		fmt.Fprintf(out, "Supported config targets:  %s\n", strings.Join(statuslineConfigTargets, ", "))

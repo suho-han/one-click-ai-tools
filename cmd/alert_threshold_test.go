@@ -32,11 +32,19 @@ func alertRun(t *testing.T, cfgPath string, args ...string) string {
 
 func alertShown(t *testing.T, cfgPath string) notify.UsageAlertConfig {
 	t.Helper()
-	var cfg notify.UsageAlertConfig
-	if err := json.Unmarshal([]byte(alertRun(t, cfgPath, "alert", "config", "show")), &cfg); err != nil {
+	defer func() { _ = alertConfigShowCmd.Flags().Set("json", "false") }()
+	var shown alertConfigReport
+	if err := json.Unmarshal([]byte(alertRun(t, cfgPath, "alert", "config", "show", "--json")), &shown); err != nil {
 		t.Fatal(err)
 	}
-	return cfg
+	return notify.UsageAlertConfig{
+		Enabled:           shown.Enabled,
+		ThresholdPct:      shown.ThresholdPercent,
+		CooldownMinutes:   shown.CooldownMinutes,
+		StatePath:         shown.StatePath,
+		GlobalThresholds:  shown.Thresholds,
+		ProviderThreshold: shown.ProviderThresholds,
+	}
 }
 
 func TestAlertThresholdPercentSetsDefaultThreshold(t *testing.T) {
@@ -61,6 +69,19 @@ func TestAlertThresholdPercentKeepsExplicitOverrides(t *testing.T) {
 	cfg := alertShown(t, path)
 	if cfg.GlobalThresholds["default"] != 85 || cfg.GlobalThresholds["5h"] != 90 || cfg.ProviderThreshold["codex"]["default"] != 95 {
 		t.Fatalf("thresholds = %v / %v", cfg.GlobalThresholds, cfg.ProviderThreshold)
+	}
+}
+
+func TestAlertStaleDefaultYieldsToThresholdPercent(t *testing.T) {
+	const old = "usage_alert_threshold_percent: 85\nusage_alert_thresholds:\n  default: 80\n  \"5h\": 90\n"
+	path := alertConfigFile(t, old)
+	if got := alertShown(t, path).GlobalThresholds; got["default"] != 85 || got["5h"] != 90 {
+		t.Fatalf("thresholds = %v, want default=85 5h=90", got)
+	}
+	// An explicit 80 set from now on is kept.
+	alertRun(t, path, "alert", "config", "set", "threshold.default", "80")
+	if got := alertShown(t, path).GlobalThresholds; got["default"] != 80 || got["5h"] != 90 {
+		t.Fatalf("thresholds after set = %v, want default=80 5h=90", got)
 	}
 }
 

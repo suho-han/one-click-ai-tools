@@ -94,7 +94,7 @@ func MigrateLegacyConfig() error {
 		return err
 	}
 
-	fmt.Printf("Migrated legacy config from %s to %s\n", legacyPath, newPath)
+	fmt.Fprintf(os.Stderr, "Migrated legacy config from %s to %s\n", legacyPath, newPath)
 
 	// Optionally backup legacy config
 	return os.Rename(legacyPath, legacyPath+".bak")
