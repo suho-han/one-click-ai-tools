@@ -33,6 +33,14 @@ func boundedCombinedOutput(cmd *exec.Cmd) ([]byte, error) {
 	return out, execenv.IgnoreWaitDelay(cmd, err)
 }
 
+// probeOutput is Output with the same bounded wait, for version and package
+// queries.
+func probeOutput(cmd *exec.Cmd) ([]byte, error) {
+	cmd.WaitDelay = execenv.DefaultWaitDelay
+	out, err := cmd.Output()
+	return out, execenv.IgnoreWaitDelay(cmd, err)
+}
+
 func resolveExecutable(name string) string {
 	return execenv.ResolveExecutable(name)
 }

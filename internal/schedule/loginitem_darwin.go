@@ -34,6 +34,8 @@ type LaunchItem struct {
 type LaunchItemState struct {
 	Installed bool
 	Loaded    bool
+	// Program is the executable the installed item starts.
+	Program string
 }
 
 // launchctlRun shells out to launchctl; a package var so tests can capture
@@ -194,13 +196,15 @@ func LaunchItemStatus(label string) (LaunchItemState, error) {
 		return LaunchItemState{}, err
 	}
 	state := LaunchItemState{}
-	if _, err := os.Stat(launchItemPath(home, label)); err != nil {
+	data, err := os.ReadFile(launchItemPath(home, label))
+	if err != nil {
 		if os.IsNotExist(err) {
 			return state, nil
 		}
 		return LaunchItemState{}, err
 	}
 	state.Installed = true
+	state.Program = plistProgram(data)
 	loaded, err := launchctlList(label)
 	if err != nil {
 		return LaunchItemState{}, err

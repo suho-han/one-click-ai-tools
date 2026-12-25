@@ -128,7 +128,8 @@ func LookPath(name string) (string, error) {
 	pathValue := BuildPATH(os.Getenv("PATH"))
 	for _, dir := range strings.Split(pathValue, string(os.PathListSeparator)) {
 		dir = strings.TrimSpace(dir)
-		if dir == "" {
+		// A relative entry would search the working directory.
+		if !filepath.IsAbs(dir) {
 			continue
 		}
 		candidate := filepath.Join(dir, name)

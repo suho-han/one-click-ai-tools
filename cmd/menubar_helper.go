@@ -227,7 +227,7 @@ func swiftExecutableCandidates(env map[string]string) []string {
 	}
 	if rawPath := strings.TrimSpace(env["PATH"]); rawPath != "" {
 		for _, dir := range filepath.SplitList(rawPath) {
-			if strings.TrimSpace(dir) == "" {
+			if !filepath.IsAbs(dir) {
 				continue
 			}
 			appendCandidate(filepath.Join(dir, "swift"))
@@ -297,13 +297,38 @@ func isMenubarStopTarget(pid int, currentPID int, command string) bool {
 		return false
 	}
 
-	if isMenubarHelperExecutablePath(fields[0]) {
+	if isMenubarHelperExecutablePath(fields[0]) || isMenubarHelperExecutablePath(spacedHelperPath(command)) {
 		return true
 	}
 	if filepath.Base(fields[0]) == "swift" && len(fields) >= 2 && fields[1] == "run" && fields[len(fields)-1] == stableHelperName {
 		return true
 	}
 	return isOctMenubarInstanceCommand(fields)
+}
+
+// spacedHelperPath returns the helper executable a command line starts with when
+// its path contains spaces, else "". Such a prefix is ambiguous (a shell could
+// be running the helper), so it has to exist as a file.
+func spacedHelperPath(command string) string {
+	for _, name := range []string{betaHelperName, stableHelperName} {
+		marker := "/" + name
+		for from := 0; ; {
+			idx := strings.Index(command[from:], marker)
+			if idx < 0 {
+				break
+			}
+			end := from + idx + len(marker)
+			from = end
+			path := command[:end]
+			if (end < len(command) && command[end] != ' ') || !filepath.IsAbs(path) || !strings.Contains(path, " ") {
+				continue
+			}
+			if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+				return path
+			}
+		}
+	}
+	return ""
 }
 
 // isConfiguredMenubarHelperCommand reports whether a command line runs exactly

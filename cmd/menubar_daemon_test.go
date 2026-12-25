@@ -161,6 +161,7 @@ func TestMenubarDaemonSummary(t *testing.T) {
 	}{
 		{"installed and loaded", schedule.LaunchItemState{Installed: true, Loaded: true}, "enabled (com.oct.menubar, loaded)"},
 		{"installed but unloaded", schedule.LaunchItemState{Installed: true}, "enabled (com.oct.menubar, starts at next login)"},
+		{"source-tree build", schedule.LaunchItemState{Installed: true, Loaded: true, Program: "/src/macos/OctMenubar/.build/debug/OctMenubarApp"}, "enabled (com.oct.menubar, loaded); it starts a source-tree build, /src/macos/OctMenubar/.build/debug/OctMenubarApp: run 'oct menubar install-helper', then 'oct menubar daemon enable'"},
 		{"not installed", schedule.LaunchItemState{}, "disabled"},
 	}
 	for _, tc := range cases {

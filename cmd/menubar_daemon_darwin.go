@@ -102,6 +102,10 @@ func refreshMenubarDaemonProgram(helperPath string) error {
 	return installLaunchItemCmd(item)
 }
 
+func isSourceTreeHelper(path string) bool {
+	return strings.Contains(path, "/macos/OctMenubar/.build/")
+}
+
 // resolveInstalledMenubarHelper locates the Swift helper to persist in the
 // LaunchAgent. Unlike a direct launch it ignores the working directory and the
 // developer opt-in, and rejects a relative or source-tree path however it was
@@ -117,7 +121,7 @@ func resolveInstalledMenubarHelper() (string, error) {
 	if helperPath == "" {
 		return "", errors.New("no installed menubar helper found; " + menubarHelperInstallHint)
 	}
-	if !filepath.IsAbs(helperPath) || strings.Contains(helperPath, "/macos/OctMenubar/.build/") {
+	if !filepath.IsAbs(helperPath) || isSourceTreeHelper(helperPath) {
 		return "", fmt.Errorf("menubar helper %s is not an installed helper, so it cannot start at login; %s", helperPath, menubarHelperInstallHint)
 	}
 	return helperPath, nil
@@ -198,11 +202,15 @@ func menubarDaemonSummary() string {
 	if err != nil {
 		return fmt.Sprintf("unknown (%v)", err)
 	}
+	warning := ""
+	if isSourceTreeHelper(state.Program) {
+		warning = fmt.Sprintf("; it starts a source-tree build, %s: run 'oct menubar install-helper', then 'oct menubar daemon enable'", state.Program)
+	}
 	switch {
 	case state.Installed && state.Loaded:
-		return fmt.Sprintf("enabled (%s, loaded)", label)
+		return fmt.Sprintf("enabled (%s, loaded)%s", label, warning)
 	case state.Installed:
-		return fmt.Sprintf("enabled (%s, starts at next login)", label)
+		return fmt.Sprintf("enabled (%s, starts at next login)%s", label, warning)
 	default:
 		return "disabled"
 	}

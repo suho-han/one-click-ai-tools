@@ -133,6 +133,10 @@ func installReleaseAsset(ctx context.Context, repo string, asset releaseAsset) (
 	return outcome, nil
 }
 
+// maxReleaseFileBytes is far above any release asset, and only keeps a broken
+// or wrong response from filling the disk.
+var maxReleaseFileBytes int64 = 256 << 20
+
 func downloadReleaseFile(ctx context.Context, url, dest string) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
@@ -153,7 +157,10 @@ func downloadReleaseFile(ctx context.Context, url, dest string) error {
 	if err != nil {
 		return err
 	}
-	_, copyErr := io.Copy(out, resp.Body)
+	written, copyErr := io.Copy(out, io.LimitReader(resp.Body, maxReleaseFileBytes+1))
+	if copyErr == nil && written > maxReleaseFileBytes {
+		copyErr = fmt.Errorf("download failed: %s is larger than %d bytes", url, maxReleaseFileBytes)
+	}
 	// A close-time flush error would leave a truncated archive or
 	// checksums.txt; surface it instead of dropping it via defer.
 	closeErr := out.Close()

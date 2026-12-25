@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/spf13/viper"
-	"github.com/suho-han/one-click-ai-tools/internal/execenv"
 	"github.com/suho-han/one-click-ai-tools/internal/ui"
 )
 
@@ -247,22 +246,26 @@ func Run(ctx context.Context, opts ...Options) error {
 			continue
 		}
 
+		shadowedBy := ""
+		if local.prefix != "" {
+			if _, path := firstResolvedBinary(tool); path != "" && !hasPathPrefix(path, local.prefix) {
+				shadowedBy = path
+			}
+		}
 		alreadyUpToDate := isAlreadyUpToDate(manager, versionBefore, versionAfter, string(output))
 		if config.JSON {
+			status := EventStatusUpdated
 			if alreadyUpToDate {
-				emit.toolDone(tool, EventStatusUpToDate, versionAfter, durationSec, "")
-			} else {
-				emit.toolDone(tool, EventStatusUpdated, versionAfter, durationSec, "")
+				status = EventStatusUpToDate
 			}
+			emit.toolInstalled(tool, status, versionAfter, durationSec, shadowedBy)
 		} else if alreadyUpToDate {
 			fmt.Fprintf(out, "[%d/%d] %s ✓ Already up to date in %v%s\n", current, total, tool.Colorize(tool.Name), duration, versionSummary)
 		} else {
 			fmt.Fprintf(out, "[%d/%d] %s ✓ Updated successfully in %v%s\n", current, total, tool.Colorize(tool.Name), duration, versionSummary)
 		}
-		if local.prefix != "" && !config.JSON {
-			if _, path := firstResolvedBinary(tool); path != "" && !hasPathPrefix(path, local.prefix) {
-				fmt.Fprintf(out, "      Note: installed into %s, but PATH still resolves %s\n", local.prefix, path)
-			}
+		if shadowedBy != "" && !config.JSON {
+			fmt.Fprintf(out, "      Note: installed into %s, but PATH still resolves %s\n", local.prefix, shadowedBy)
 		}
 	}
 	if config.JSON {
@@ -539,9 +542,7 @@ func runLocalNpmInstall(ctx context.Context, t Tool, originalOutput []byte, orig
 }
 
 func npmVersionAtPrefix(ctx context.Context, pkg, prefix string) string {
-	cmd := commandContextWithEnv(ctx, "npm", "list", "-g", "--prefix", prefix, pkg, "--depth=0")
-	cmd.WaitDelay = execenv.DefaultWaitDelay
-	out, _ := cmd.Output()
+	out, _ := probeOutput(commandContextWithEnv(ctx, "npm", "list", "-g", "--prefix", prefix, pkg, "--depth=0"))
 	return parseVersionFromAtSuffix(string(out), pkg)
 }
 

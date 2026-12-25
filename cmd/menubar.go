@@ -147,6 +147,7 @@ var menubarBuildHelperCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
+		fmt.Fprintf(cmd.ErrOrStderr(), "building from %s\n", projectDir)
 		return buildMenubarHelper(cmd.Context(), projectDir, cmd.OutOrStdout(), cmd.ErrOrStderr())
 	},
 }
@@ -162,6 +163,7 @@ var menubarInstallHelperCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
+		fmt.Fprintf(cmd.ErrOrStderr(), "installing the helper built in %s\n", projectDir)
 		dst, err := installMenubarHelper(projectDir)
 		if err != nil {
 			return err

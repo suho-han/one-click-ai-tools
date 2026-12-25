@@ -303,19 +303,19 @@ func (m Manager) GetInstalledVersion(ctx context.Context, t Tool) string {
 		ClaudeInstaller, CodexInstaller, CopilotInstaller, KimiInstaller, QwenInstaller, OpenCodeInstaller:
 		return versionFromBinary(ctx, t)
 	case Brew:
-		out, _ := commandContextWithEnv(ctx, "brew", "list", "--versions", t.BrewTarget()).Output()
+		out, _ := probeOutput(commandContextWithEnv(ctx, "brew", "list", "--versions", t.BrewTarget()))
 		parts := strings.Fields(strings.TrimSpace(string(out)))
 		if len(parts) >= 2 {
 			return parts[1]
 		}
-		out, _ = commandContextWithEnv(ctx, "brew", "list", "--versions", "--cask", t.BrewTarget()).Output()
+		out, _ = probeOutput(commandContextWithEnv(ctx, "brew", "list", "--versions", "--cask", t.BrewTarget()))
 		parts = strings.Fields(strings.TrimSpace(string(out)))
 		if len(parts) >= 2 {
 			return parts[1]
 		}
 		return versionFromBinary(ctx, t)
 	case Pnpm:
-		out, _ := commandContextWithEnv(ctx, "pnpm", "list", "-g", t.Package, "--depth=0").Output()
+		out, _ := probeOutput(commandContextWithEnv(ctx, "pnpm", "list", "-g", t.Package, "--depth=0"))
 		for _, line := range strings.Split(string(out), "\n") {
 			if strings.Contains(line, t.Package) {
 				parts := strings.Fields(line)
@@ -326,10 +326,10 @@ func (m Manager) GetInstalledVersion(ctx context.Context, t Tool) string {
 		}
 		return ""
 	case Yarn:
-		out, _ := commandContextWithEnv(ctx, "yarn", "global", "list", "--pattern", t.Package).Output()
+		out, _ := probeOutput(commandContextWithEnv(ctx, "yarn", "global", "list", "--pattern", t.Package))
 		return parseVersionFromAtSuffix(string(out), t.Package)
 	case Cargo:
-		out, _ := commandContextWithEnv(ctx, "cargo", "install", "--list").Output()
+		out, _ := probeOutput(commandContextWithEnv(ctx, "cargo", "install", "--list"))
 		for _, line := range strings.Split(string(out), "\n") {
 			if strings.HasPrefix(strings.TrimSpace(line), packageWithoutManagerPrefix(t.Package)+" ") {
 				fields := strings.Fields(strings.TrimSuffix(strings.TrimSpace(line), ":"))
@@ -340,10 +340,10 @@ func (m Manager) GetInstalledVersion(ctx context.Context, t Tool) string {
 		}
 		return ""
 	case GoInstall:
-		out, _ := commandContextWithEnv(ctx, t.BinaryName, "--version").Output()
+		out, _ := probeOutput(commandContextWithEnv(ctx, t.BinaryName, "--version"))
 		return strings.TrimSpace(string(out))
 	case Pip:
-		out, _ := commandContextWithEnv(ctx, "python3", "-m", "pip", "show", packageWithoutManagerPrefix(t.Package)).Output()
+		out, _ := probeOutput(commandContextWithEnv(ctx, "python3", "-m", "pip", "show", packageWithoutManagerPrefix(t.Package)))
 		for _, line := range strings.Split(string(out), "\n") {
 			if strings.HasPrefix(strings.ToLower(line), "version:") {
 				return strings.TrimSpace(strings.TrimPrefix(line, "Version:"))
@@ -351,7 +351,7 @@ func (m Manager) GetInstalledVersion(ctx context.Context, t Tool) string {
 		}
 		return ""
 	default:
-		out, _ := commandContextWithEnv(ctx, "npm", "list", "-g", t.Package, "--depth=0").Output()
+		out, _ := probeOutput(commandContextWithEnv(ctx, "npm", "list", "-g", t.Package, "--depth=0"))
 		return parseVersionFromAtSuffix(string(out), t.Package)
 	}
 }
@@ -359,7 +359,7 @@ func (m Manager) GetInstalledVersion(ctx context.Context, t Tool) string {
 // defaultCommandOutput runs a probe with the caller's context so a hung
 // manager command is killed by the overall install ceiling.
 func defaultCommandOutput(ctx context.Context, name string, args ...string) ([]byte, error) {
-	return commandContextWithEnv(ctx, name, args...).CombinedOutput()
+	return boundedCombinedOutput(commandContextWithEnv(ctx, name, args...))
 }
 
 func parseVersionFromAtSuffix(output, pkg string) string {

@@ -140,7 +140,7 @@ type brewOutdatedJSON struct {
 // formula/cask name to its available version. A nil map means the probe
 // could not run or parse — brew-managed tools then report latest unknown.
 func brewOutdatedVersions(ctx context.Context) map[string]string {
-	out, err := commandContextWithEnv(ctx, "brew", "outdated", "--json=v2").Output()
+	out, err := probeOutput(commandContextWithEnv(ctx, "brew", "outdated", "--json=v2"))
 	if err != nil {
 		return nil
 	}
@@ -171,7 +171,7 @@ type npmOutdatedEntry struct {
 // so the exit code alone is not an error; a nil map means the probe could not
 // run or parse and callers fall back to per-package lookups.
 func npmOutdatedGlobalVersions(ctx context.Context) map[string]string {
-	out, err := commandContextWithEnv(ctx, "npm", "outdated", "--global", "--json").Output()
+	out, err := probeOutput(commandContextWithEnv(ctx, "npm", "outdated", "--global", "--json"))
 	if out == nil && err != nil {
 		return nil
 	}
@@ -208,7 +208,7 @@ func registryLatestVersion(ctx context.Context, manager Manager, pkg string) str
 	if manager.missingBinary() != "" {
 		return ""
 	}
-	out, err := commandContextWithEnv(ctx, probe, args...).Output()
+	out, err := probeOutput(commandContextWithEnv(ctx, probe, args...))
 	if err != nil {
 		return ""
 	}
