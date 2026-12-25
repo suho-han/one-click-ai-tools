@@ -365,7 +365,7 @@ struct SettingsProvidersSection: View {
                 } label: {
                     Label(
                         isAgentUpdating ? "Updating providers…" : "Update providers now",
-                        systemImage: "arrow.triangle.down.circle"
+                        systemImage: "arrow.down.circle"
                     )
                 }
                 .buttonStyle(.bordered)

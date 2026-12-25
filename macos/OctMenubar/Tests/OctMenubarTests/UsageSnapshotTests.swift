@@ -1104,7 +1104,8 @@ final class UsageSnapshotTests: XCTestCase {
         XCTAssertEqual(soon.providers[0].metrics.map(\.value), ["80.0%", "60.0%"])
         XCTAssertEqual(soon.providers[0].staleSince, start)
         XCTAssertEqual(soon.providers[0].status, .error)
-        XCTAssertEqual(soon.providers[0].notice, "timed out\noct tries again at the next refresh.")
+        XCTAssertEqual(soon.providers[0].problemReason, "timed out")
+        XCTAssertEqual(soon.providers[0].problemNextStep, "oct tries again at the next refresh.")
 
         // The 5h window has reset, and the age still counts from the
         // measurement after a second failure.
@@ -1113,7 +1114,9 @@ final class UsageSnapshotTests: XCTestCase {
         XCTAssertEqual(later.providers[0].staleSince, start)
         let old = failed.keepingLastGood(from: later, measuredAt: start, now: start.addingTimeInterval(7 * 3600))
         XCTAssertTrue(old.providers[0].metrics.isEmpty)
-        XCTAssertNil(ProviderCard(name: "codex", status: .ok, metrics: [], message: "cached").notice)
+        let healthy = ProviderCard(name: "codex", status: .ok, metrics: [], message: "cached")
+        XCTAssertNil(healthy.problemReason)
+        XCTAssertNil(healthy.problemNextStep)
     }
 
     func testMetricCountdownFollowsTheClock() throws {

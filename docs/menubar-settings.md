@@ -96,7 +96,7 @@ and grok; unsaved rows enable reconnect only after Save.
 
 About shows the running menubar app version and links to the GitHub repository
 and sponsorship page. "Automatically check for updates" checks the same release
-channel as the CLI (stable or beta) every hour. "Check for updates" runs the
+channel as the CLI (stable or beta) every 6 hours. "Check for updates" runs the
 same check immediately and shows whether the app is current, has a newer
 release, or failed to check. With "Automatically install updates" off, use the
 update button to install an available release.

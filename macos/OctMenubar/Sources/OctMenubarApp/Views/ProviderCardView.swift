@@ -87,15 +87,12 @@ struct ProviderCardView: View {
                     .foregroundStyle(.secondary)
             }
 
-            if let notice = provider.notice {
-                Text(notice)
-                    .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(4)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .textSelection(.enabled)
-                    .help(notice)
+            if let reason = provider.problemReason {
+                problemText(reason, lineLimit: 3)
+                    .help(reason)
+            }
+            if let nextStep = provider.problemNextStep {
+                problemText(nextStep)
             }
         }
         .padding(10)
@@ -134,6 +131,16 @@ struct ProviderCardView: View {
         // the card underneath. (The title row's zIndex only settles
         // bubble-vs-metric-strip order inside this card.)
         .zIndex(showsMessage || showsResetCreditDetails ? 1 : 0)
+    }
+
+    private func problemText(_ text: String, lineLimit: Int? = nil) -> some View {
+        Text(text)
+            .font(.system(size: 10))
+            .foregroundStyle(.secondary)
+            .lineLimit(lineLimit)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .textSelection(.enabled)
     }
 
     /// Provider service logo where the status dot used to sit — 14pt so the
@@ -242,7 +249,7 @@ struct ProviderCardView: View {
             return instruction
         }
         // A problem is already written out on the card.
-        return hasMessage && provider.notice == nil ? provider.message : nil
+        return hasMessage && provider.problemReason == nil ? provider.message : nil
     }
 
     /// Fully opaque tooltip anchored to the badge's trailing edge so it extends

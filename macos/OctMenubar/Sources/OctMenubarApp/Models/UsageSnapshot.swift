@@ -101,22 +101,25 @@ struct ProviderCard: Equatable, Identifiable {
         self.message = message
     }
 
-    /// Why this card is not OK and what happens next; nil for a healthy card.
-    var notice: String? {
-        guard status == .warn || status == .error else { return nil }
+    private var hasProblem: Bool { status == .warn || status == .error }
+
+    /// Why this card is not OK; nil for a healthy card.
+    var problemReason: String? {
         let reason = message?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let next: String
+        return hasProblem && !reason.isEmpty ? reason : nil
+    }
+
+    /// What happens next, or what to do. Separate from the reason, so that a
+    /// long reason cannot push it out of the card.
+    var problemNextStep: String? {
+        guard hasProblem else { return nil }
         if canReconnect {
-            next = "Click Re-auth to sign in again in Terminal."
-        } else if authRequired {
-            next = "Sign in with the provider's own CLI, then refresh."
-        } else if status == .error {
-            next = "oct tries again at the next refresh."
-        } else {
-            next = ""
+            return "Click Re-auth to sign in again in Terminal."
         }
-        let parts = [reason, next].filter { !$0.isEmpty }
-        return parts.isEmpty ? nil : parts.joined(separator: "\n")
+        if authRequired {
+            return "Sign in with the provider's own CLI, then refresh."
+        }
+        return status == .error ? "oct tries again at the next refresh." : nil
     }
 
     var resetCreditBadgeLabel: String? {
@@ -320,7 +323,7 @@ struct UsageMetric: Equatable {
     /// "Week 85%", or "Quota 81%" for another window; nil without a percentage.
     var remainingText: String? {
         guard let percent else { return nil }
-        let window = isWeekly ? "Week" : label.prefix(1).uppercased() + label.dropFirst()
+        let window = isWeekly ? "Week" : cardLabel.prefix(1).uppercased() + cardLabel.dropFirst()
         return "\(window) \(Int(percent.rounded()))%"
     }
 }
