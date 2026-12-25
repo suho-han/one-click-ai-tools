@@ -100,3 +100,18 @@ func TestRemovingAccountClearsLegacyEntry(t *testing.T) {
 		t.Fatalf("accounts = %v (codex_accounts = %v)", got, viper.Get("codex_accounts"))
 	}
 }
+
+func TestConfigWriteDoesNotSaveEnvironmentValues(t *testing.T) {
+	path := alertConfigFile(t, "menubar_title_mode: compact\n")
+	t.Setenv("OCT_TELEMETRY_ENABLED", "false")
+	t.Setenv("OCT_MENUBAR_TITLE_MODE", "oct")
+	alertRun(t, path, "alert", "config", "set", "cooldown_minutes", "30")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(data)
+	if strings.Contains(got, "telemetry_enabled") || !strings.Contains(got, "menubar_title_mode: compact") || !strings.Contains(got, "usage_alert_cooldown_minutes: 30") {
+		t.Fatalf("saved config:\n%s", got)
+	}
+}

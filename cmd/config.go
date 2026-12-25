@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -52,7 +53,33 @@ func setEnabledTools(tools []string) {
 // so the temp file is created owner-only instead of relying on a post-write
 // chmod, and the rename keeps a crash from leaving a truncated config.yaml.
 func writeViperConfigAtomic(configPath string) error {
-	return writeViperConfigAtomicFrom(configPath, viper.GetViper())
+	return writeViperConfigAtomicFrom(configPath, withoutEnvValues(viper.GetViper(), configPath))
+}
+
+// withoutEnvValues returns the settings to save when some of them come from
+// OCT_* variables. Those hold for this run only, so the file keeps its own
+// value, or none.
+func withoutEnvValues(settings *viper.Viper, configPath string) *viper.Viper {
+	fromEnv := func(key string) bool {
+		value := os.Getenv("OCT_" + strings.ToUpper(strings.ReplaceAll(key, ".", "_")))
+		return value != "" && fmt.Sprint(settings.Get(key)) == value
+	}
+	keys := settings.AllKeys()
+	if !slices.ContainsFunc(keys, fromEnv) {
+		return settings
+	}
+	saved := viper.New()
+	saved.SetConfigFile(configPath)
+	_ = saved.ReadInConfig() // a missing file has no values to keep
+	out := viper.New()
+	for _, key := range keys {
+		if !fromEnv(key) {
+			out.Set(key, settings.Get(key))
+		} else if saved.IsSet(key) {
+			out.Set(key, saved.Get(key))
+		}
+	}
+	return out
 }
 
 func writeViperConfigAtomicFrom(configPath string, settings *viper.Viper) error {
