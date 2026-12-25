@@ -133,3 +133,13 @@ func TestRedactCredentialMessagePartialKey(t *testing.T) {
 		}
 	}
 }
+
+func TestRedactLongCredentialStaysCheap(t *testing.T) {
+	key := strings.Repeat("k9", 4096)
+	if got := redactCredentialMessage("bad key "+key[:40]+truncationMarker, key); got != "bad key [redacted]"+truncationMarker {
+		t.Fatalf("message = %q", got)
+	}
+	if got := testing.AllocsPerRun(5, func() { redactCredentialMessage("request failed", key) }); got > 200 {
+		t.Fatalf("masking a short message made %.0f allocations", got)
+	}
+}
