@@ -128,6 +128,10 @@ func (m *MacOS) Enable(task Task, interval string, hour int) error {
 	if err := renderLaunchAgentPlist(&buf, data); err != nil {
 		return err
 	}
+	previous, readErr := os.ReadFile(plistPath)
+	if readErr != nil && !os.IsNotExist(readErr) {
+		return fmt.Errorf("read launch agent: %w", readErr)
+	}
 	// Atomic write: launchctl must never load a half-written plist.
 	if err := fsutil.WriteFileAtomic(plistPath, buf.Bytes(), 0o644); err != nil {
 		return err
@@ -135,9 +139,25 @@ func (m *MacOS) Enable(task Task, interval string, hour int) error {
 
 	_ = syscmd.Run("launchctl", "unload", plistPath)
 	if output, err := syscmd.CombinedOutput("launchctl", "load", plistPath); err != nil {
-		return fmt.Errorf("launchctl load failed: %v, output: %s", err, string(output))
+		loadErr := fmt.Errorf("launchctl load failed: %v, output: %s", err, string(output))
+		return errors.Join(loadErr, restoreLaunchAgent(plistPath, previous))
 	}
 
+	return nil
+}
+
+// restoreLaunchAgent puts back the agent a failed Enable replaced. With none
+// before, the new plist goes away, or it would read as an enabled schedule.
+func restoreLaunchAgent(plistPath string, previous []byte) error {
+	if previous == nil {
+		return os.Remove(plistPath)
+	}
+	if err := fsutil.WriteFileAtomic(plistPath, previous, 0o644); err != nil {
+		return fmt.Errorf("restore previous launch agent: %w", err)
+	}
+	if output, err := syscmd.CombinedOutput("launchctl", "load", plistPath); err != nil {
+		return fmt.Errorf("reload previous launch agent: %w: %s", err, strings.TrimSpace(string(output)))
+	}
 	return nil
 }
 
@@ -152,8 +172,9 @@ func (m *MacOS) Disable(task Task) error {
 		return err
 	}
 	if status == "enabled" {
-		if out, err := syscmd.CombinedOutput("launchctl", "unload", plistPath); err != nil {
-			return fmt.Errorf("launchctl unload: %w: %s", err, strings.TrimSpace(string(out)))
+		args := launchctlUnloadArgs(plistPath, launchAgentLabel(m.LabelPrefix, task))
+		if out, err := syscmd.CombinedOutput("launchctl", args...); err != nil {
+			return fmt.Errorf("launchctl %s: %w: %s", args[0], err, strings.TrimSpace(string(out)))
 		}
 		if err := verifyDisabled(m, task); err != nil {
 			return err
@@ -163,6 +184,15 @@ func (m *MacOS) Disable(task Task) error {
 		return err
 	}
 	return nil
+}
+
+// launchctlUnloadArgs unloads by plist, or by label once the plist is gone and
+// unload has nothing to read.
+func launchctlUnloadArgs(plistPath, label string) []string {
+	if _, err := os.Stat(plistPath); os.IsNotExist(err) {
+		return []string{"remove", label}
+	}
+	return []string{"unload", plistPath}
 }
 
 // launchctlNotFoundExit is the exit status launchctl returns when the given

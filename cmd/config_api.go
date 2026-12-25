@@ -324,13 +324,13 @@ func buildSessionRefreshSnapshot() (configScheduleSnapshot, error) {
 	return snapshot, nil
 }
 
-// applySessionRefreshUpdate registers or removes the session-refresh job to
-// match a settings save. It runs before the payload reaches viper, because it
-// compares with the saved timing.
-func applySessionRefreshUpdate(payload configUpdatePayload) (undo func() error, err error) {
-	undo = func() error { return nil }
+// planSessionRefreshUpdate returns the job change a settings save needs, which
+// may be none. It runs before the payload reaches viper, because it compares
+// with the saved timing; the caller applies the change after the save.
+func planSessionRefreshUpdate(payload configUpdatePayload) (apply func() error, err error) {
+	none := func() error { return nil }
 	if payload.SessionRefreshEnabled == nil && payload.SessionRefreshInterval == "" && payload.SessionRefreshHour == nil {
-		return undo, nil
+		return none, nil
 	}
 	current, err := buildSessionRefreshSnapshot()
 	if err != nil {
@@ -352,28 +352,28 @@ func applySessionRefreshUpdate(payload configUpdatePayload) (undo func() error, 
 	}
 	if desired == current || (!desired.Enabled && !current.Enabled) ||
 		(desired.Enabled && current.Enabled && desired.Interval == current.Interval && !schedule.IntervalUsesHour(desired.Interval)) {
-		return undo, nil
+		return none, nil
 	}
 	scheduler, err := configScheduleScheduler()
 	if err != nil {
 		return nil, fmt.Errorf("scheduler unavailable: %w", err)
 	}
-	return setSessionRefreshJob(scheduler, desired.Enabled, desired.Interval, desired.Hour)
+	return func() error {
+		return setSessionRefreshJob(scheduler, desired.Enabled, desired.Interval, desired.Hour)
+	}, nil
 }
 
-// applyConfigUpdateAndSave restores the platform schedule when config
-// persistence fails. The scheduler is a separate store, so a failed save
-// must not leave an apparently rejected automatic update enabled.
+// applyConfigUpdateAndSave restores the agent-update schedule and the config
+// file when a later step fails. The scheduler is a separate store, so a failed
+// save must not leave an apparently rejected automatic update enabled.
 func applyConfigUpdateAndSave(payload configUpdatePayload) error {
-	var scheduler schedule.Scheduler
-	var previous schedule.CurrentSchedule
+	restoreAgentUpdate := func() error { return nil }
 	if desired := payload.AgentUpdateSchedule; desired != nil {
-		var err error
-		scheduler, err = configScheduleScheduler()
+		scheduler, err := configScheduleScheduler()
 		if err != nil {
 			return fmt.Errorf("scheduler unavailable: %w", err)
 		}
-		previous, err = scheduler.Describe(schedule.AgentUpdateTask)
+		previous, err := scheduler.Describe(schedule.AgentUpdateTask)
 		if err != nil {
 			return fmt.Errorf("failed to read the current agent-update schedule: %w", err)
 		}
@@ -381,33 +381,37 @@ func applyConfigUpdateAndSave(payload configUpdatePayload) error {
 			(desired.Enabled == nil || !*desired.Enabled || strings.TrimSpace(desired.Interval) != "") {
 			return fmt.Errorf("cannot change an agent-update schedule with an unknown interval through config update")
 		}
+		restoreAgentUpdate = func() error { return restoreAgentUpdateSchedule(scheduler, previous) }
 	}
-	undoSessionRefresh, err := applySessionRefreshUpdate(payload)
+	applySessionRefresh, err := planSessionRefreshUpdate(payload)
 	if err != nil {
 		return err
 	}
 	if err := applyConfigUpdate(payload); err != nil {
-		return errors.Join(err, undoSessionRefresh())
+		return err
 	}
-	if err := writeConfig(); err != nil {
-		saveErr := errors.Join(fmt.Errorf("failed to write config: %w", err), undoSessionRefresh())
-		if scheduler == nil {
-			return saveErr
-		}
-		after, inspectErr := scheduler.Describe(schedule.AgentUpdateTask)
-		if inspectErr == nil && after == previous {
-			return saveErr
-		}
-		var restoreErr error
-		if previous.Enabled {
-			restoreErr = scheduler.Enable(schedule.AgentUpdateTask, previous.Interval, previous.Hour)
-		} else {
-			restoreErr = scheduler.Disable(schedule.AgentUpdateTask)
-		}
-		if restoreErr != nil {
-			return errors.Join(saveErr, fmt.Errorf("failed to restore previous agent-update schedule: %w", restoreErr))
-		}
-		return saveErr
+	undoConfig, err := writeConfigWithUndo()
+	if err != nil {
+		return errors.Join(fmt.Errorf("failed to write config: %w", err), restoreAgentUpdate())
+	}
+	if err := applySessionRefresh(); err != nil {
+		return errors.Join(err, undoConfig(), restoreAgentUpdate())
+	}
+	return nil
+}
+
+func restoreAgentUpdateSchedule(scheduler schedule.Scheduler, previous schedule.CurrentSchedule) error {
+	after, err := scheduler.Describe(schedule.AgentUpdateTask)
+	if err == nil && after == previous {
+		return nil
+	}
+	if previous.Enabled {
+		err = scheduler.Enable(schedule.AgentUpdateTask, previous.Interval, previous.Hour)
+	} else {
+		err = scheduler.Disable(schedule.AgentUpdateTask)
+	}
+	if err != nil {
+		return fmt.Errorf("failed to restore previous agent-update schedule: %w", err)
 	}
 	return nil
 }

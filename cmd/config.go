@@ -16,6 +16,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
+	"github.com/suho-han/one-click-ai-tools/internal/fsutil"
 	"github.com/suho-han/one-click-ai-tools/internal/schedule"
 	"github.com/suho-han/one-click-ai-tools/internal/update"
 	"github.com/suho-han/one-click-ai-tools/internal/usage"
@@ -23,13 +24,9 @@ import (
 )
 
 func writeConfig() error {
-	configPath := viper.ConfigFileUsed()
-	if configPath == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return err
-		}
-		configPath = filepath.Join(home, ".oct", "config.yaml")
+	configPath, err := configFilePath()
+	if err != nil {
+		return err
 	}
 
 	// Spell out what an empty list meant before the version changes its meaning.
@@ -41,6 +38,43 @@ func writeConfig() error {
 		viper.Set("config_version", update.ConfigVersion)
 	}
 	return writeViperConfigAtomic(configPath)
+}
+
+func configFilePath() (string, error) {
+	if path := viper.ConfigFileUsed(); path != "" {
+		return path, nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".oct", "config.yaml"), nil
+}
+
+// writeConfigWithUndo is writeConfig plus a func that puts the previous file
+// back, for a caller whose next step can still fail.
+func writeConfigWithUndo() (undo func() error, err error) {
+	path, err := configFilePath()
+	if err != nil {
+		return nil, err
+	}
+	previous, readErr := os.ReadFile(path)
+	if err := writeConfig(); err != nil {
+		return nil, err
+	}
+	return func() error {
+		err := readErr
+		switch {
+		case readErr == nil:
+			err = fsutil.WriteFileAtomic(path, previous, 0o600)
+		case os.IsNotExist(readErr):
+			err = os.Remove(path)
+		}
+		if err != nil {
+			return fmt.Errorf("failed to restore the previous config: %w", err)
+		}
+		return nil
+	}, nil
 }
 
 // setEnabledTools replaces the selection. An empty list enables nothing.

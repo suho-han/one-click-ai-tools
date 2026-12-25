@@ -271,3 +271,114 @@ func TestDisplayVersion(t *testing.T) {
 		}
 	}
 }
+
+// failingRefreshScheduler refuses to change the session-refresh job.
+type failingRefreshScheduler struct{ fakeConfigScheduler }
+
+func (f *failingRefreshScheduler) Enable(task schedule.Task, interval string, hour int) error {
+	if task == schedule.SessionRefreshTask {
+		return errors.New("job refused")
+	}
+	return f.fakeConfigScheduler.Enable(task, interval, hour)
+}
+
+func (f *failingRefreshScheduler) Disable(task schedule.Task) error {
+	if task == schedule.SessionRefreshTask {
+		return errors.New("job refused")
+	}
+	return f.fakeConfigScheduler.Disable(task)
+}
+
+// A platform that does not report the timing (Windows, hand-edited jobs) gives
+// nothing to restore, so a failed save must leave the job alone.
+func TestFailedSaveLeavesSessionRefreshJobAlone(t *testing.T) {
+	job := schedule.CurrentSchedule{Enabled: true}
+	writable := func(t *testing.T) string { return filepath.Join(t.TempDir(), "config.yaml") }
+	blocked := func(t *testing.T) string {
+		blocker := filepath.Join(t.TempDir(), "not-a-directory")
+		if err := os.WriteFile(blocker, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return filepath.Join(blocker, "config.yaml")
+	}
+	for _, tc := range []struct {
+		name string
+		path func(*testing.T) string
+		save func(schedule.Scheduler) error
+	}{
+		{"settings, invalid field", writable, func(schedule.Scheduler) error {
+			return applyConfigUpdateAndSave(configUpdatePayload{SessionRefreshEnabled: boolPtr(false), MenubarTitleMode: "bad"})
+		}},
+		{"settings, unwritable config", blocked, func(schedule.Scheduler) error {
+			return applyConfigUpdateAndSave(configUpdatePayload{SessionRefreshEnabled: boolPtr(false)})
+		}},
+		{"schedule disable, unwritable config", blocked, func(s schedule.Scheduler) error {
+			return saveSessionRefresh(s, false, "daily", 9)
+		}},
+		{"schedule enable, unwritable config", blocked, func(s schedule.Scheduler) error {
+			return saveSessionRefresh(s, true, "6h", 9)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			viper.Reset()
+			t.Cleanup(viper.Reset)
+			viper.SetConfigFile(tc.path(t))
+			fake := &fakeConfigScheduler{refresh: job}
+			withFakeConfigScheduler(t, fake)
+			if err := tc.save(fake); err == nil {
+				t.Fatal("the save must fail")
+			}
+			if fake.refresh != job {
+				t.Fatalf("job = %+v, want it untouched", fake.refresh)
+			}
+		})
+	}
+}
+
+func TestFailedJobChangeRestoresConfigFile(t *testing.T) {
+	const saved = "menubar_title_mode: oct # mine\n"
+	previous := schedule.CurrentSchedule{Enabled: true, Interval: "weekly", Hour: 7}
+	settings := func(schedule.Scheduler) error {
+		return applyConfigUpdateAndSave(configUpdatePayload{
+			MenubarTitleMode:      "compact",
+			SessionRefreshEnabled: boolPtr(true), SessionRefreshInterval: "6h",
+			AgentUpdateSchedule: &configScheduleUpdatePayload{Enabled: boolPtr(false)},
+		})
+	}
+	command := func(s schedule.Scheduler) error { return saveSessionRefresh(s, true, "6h", 9) }
+	for _, tc := range []struct {
+		name   string
+		exists bool
+		save   func(schedule.Scheduler) error
+	}{
+		{"settings", true, settings}, {"settings, no file yet", false, settings},
+		{"schedule command", true, command}, {"schedule command, no file yet", false, command},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			viper.Reset()
+			t.Cleanup(viper.Reset)
+			path := filepath.Join(t.TempDir(), "config.yaml")
+			if tc.exists {
+				if err := os.WriteFile(path, []byte(saved), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			viper.SetConfigFile(path)
+			fake := &failingRefreshScheduler{fakeConfigScheduler{current: previous}}
+			orig := configScheduleScheduler
+			configScheduleScheduler = func() (schedule.Scheduler, error) { return fake, nil }
+			t.Cleanup(func() { configScheduleScheduler = orig })
+
+			if err := tc.save(fake); err == nil || !strings.Contains(err.Error(), "job refused") {
+				t.Fatalf("err = %v, want the job failure", err)
+			}
+			data, err := os.ReadFile(path)
+			if tc.exists && string(data) != saved || !tc.exists && !os.IsNotExist(err) {
+				t.Fatalf("config after the failure = %q, %v", data, err)
+			}
+			if fake.current != previous {
+				t.Fatalf("agent-update schedule = %+v, want %+v", fake.current, previous)
+			}
+		})
+	}
+}
