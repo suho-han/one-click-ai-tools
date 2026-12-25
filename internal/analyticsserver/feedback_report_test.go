@@ -160,3 +160,31 @@ func TestPruneRemovesOldFeedbackAttachments(t *testing.T) {
 		t.Fatalf("feedback=%d attachments=%d", feedbackRows, attachmentRows)
 	}
 }
+
+func TestFeedbackReportKeepsNewestArchivesWithinCap(t *testing.T) {
+	s, _ := newService(t)
+	orig := maxStoredReportBytes
+	t.Cleanup(func() { maxStoredReportBytes = orig })
+	maxStoredReportBytes = 25
+	for range 4 {
+		if err := s.storeFeedbackReport("2026-12-25T00:00:00Z", "m", make([]byte, 10)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	count := func(query string) (n int) {
+		t.Helper()
+		if err := s.db.QueryRow(query).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if n := count("SELECT COUNT(*) FROM feedback_attachments"); n != 2 {
+		t.Fatalf("%d archives kept, want 2", n)
+	}
+	if n := count("SELECT MIN(feedback_id) FROM feedback_attachments"); n != 3 {
+		t.Fatalf("oldest kept archive is %d, want 3", n)
+	}
+	if n := count("SELECT COUNT(*) FROM feedback"); n != 4 {
+		t.Fatalf("%d messages kept, want 4", n)
+	}
+}

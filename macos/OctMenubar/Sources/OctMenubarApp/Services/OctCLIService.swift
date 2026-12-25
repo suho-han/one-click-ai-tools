@@ -22,8 +22,7 @@ struct OctCLIService {
         processTimeout: TimeInterval = 20,
         refreshDeadline: TimeInterval? = nil,
         environment: [String: String] = ProcessInfo.processInfo.environment,
-        currentDirectoryURL: URL = URL(fileURLWithPath: FileManager.default.currentDirectoryPath),
-        processExecutableURL: URL = URL(fileURLWithPath: CommandLine.arguments[0])
+        processExecutableURL: URL = Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments[0])
     ) {
         self.refreshInterval = refreshInterval
         self.processTimeout = processTimeout
@@ -34,7 +33,6 @@ struct OctCLIService {
         } else {
             let resolution = Self.resolveExecutable(
                 environment: environment,
-                currentDirectoryURL: currentDirectoryURL,
                 processExecutableURL: processExecutableURL
             )
             self.executableURL = resolution.url
@@ -131,11 +129,18 @@ struct OctCLIService {
         }
     }
 
+    static let spendTimeout: TimeInterval = 90
+
     /// Spends one of the provider's rate-limit reset credits. The app shows
     /// its own confirmation dialog first, so this passes --yes; the CLI call
     /// itself is the single, final authorization.
     func consumeResetCredit(provider: String, target: String) async throws -> ResetCreditConsumeResult {
-        let output = try await runAndCapture(
+        // The CLI looks the credit up, spends it and reads the usage back.
+        // Stopping it halfway would leave the outcome unknown.
+        var spender = self
+        spender.processTimeout = max(processTimeout, Self.spendTimeout)
+        spender.refreshDeadline = spender.processTimeout + Self.exitGrace * 2 + 6
+        let output = try await spender.runAndCapture(
             arguments: ["usage", "reset-credit", "--provider", provider, "--target", target, "--json", "--yes"]
         )
         return try JSONDecoder().decode(ResetCreditConsumeResult.self, from: Data(output.utf8))
@@ -183,7 +188,19 @@ struct OctCLIService {
     }
 
     func setMenubarDaemonEnabled(_ enabled: Bool) async throws {
-        _ = try await runProcess(executableURL: executableURL, arguments: ["menubar", "daemon", enabled ? "enable" : "disable"])
+        guard !enabled else {
+            _ = try await runProcess(executableURL: executableURL, arguments: ["menubar", "daemon", "enable"])
+            return
+        }
+        // A plain disable also stops the menubar launchd started, which is
+        // usually this one.
+        do {
+            _ = try await runProcess(executableURL: executableURL, arguments: ["menubar", "daemon", "disable", "--keep-running"])
+        } catch let error as OctCLIServiceError {
+            guard case .nonZeroExit(_, let stderr) = error,
+                  Self.isUnknownFlagError(stderr, flag: "--keep-running") else { throw error }
+            _ = try await runProcess(executableURL: executableURL, arguments: ["menubar", "daemon", "disable"])
+        }
     }
 
     /// Shares release discovery and channel selection with the installed CLI.
@@ -231,6 +248,15 @@ struct OctCLIService {
         process.standardError = FileHandle.nullDevice
         process.terminationHandler = { _ in }
         try process.run()
+    }
+
+    /// Fails unless the oct a restart would use actually starts, so the
+    /// running helper is not stopped with nothing to replace it.
+    func verifyRunnable() async throws {
+        var probe = self
+        probe.processTimeout = min(processTimeout, 10)
+        probe.refreshDeadline = probe.processTimeout + Self.exitGrace * 2 + 6
+        _ = try await probe.runAndCapture(arguments: ["--version"])
     }
 
     static func helperRestartScript(octPath: String) -> String {
@@ -419,13 +445,11 @@ struct OctCLIService {
 
     static func resolveExecutable(
         environment: [String: String],
-        currentDirectoryURL: URL,
         processExecutableURL: URL
     ) -> (url: URL, searchedPaths: [String]) {
         let fileManager = FileManager.default
         let candidates = candidateExecutableURLs(
             environment: environment,
-            currentDirectoryURL: currentDirectoryURL,
             processExecutableURL: processExecutableURL
         )
 
@@ -439,7 +463,8 @@ struct OctCLIService {
             }
         }
 
-        return (candidates.first?.standardizedFileURL ?? currentDirectoryURL.appendingPathComponent("oct"), searchedPaths)
+        let missing = processExecutableURL.deletingLastPathComponent().appendingPathComponent("oct")
+        return (candidates.first ?? missing, searchedPaths)
     }
 
     /// The beta helper must drive oct-beta, never the stable oct beside it:
@@ -454,9 +479,24 @@ struct OctCLIService {
         return bundle == "OctMenubarApp-beta.app"
     }
 
+    /// Folders to look in relative to the helper: beside the bundle or the
+    /// bare executable, and up to the checkout root for a SwiftPM build.
+    private static func helperSearchDirectories(_ processExecutableURL: URL) -> [URL] {
+        let directory = processExecutableURL.standardizedFileURL.deletingLastPathComponent()
+        let bundle = directory.deletingLastPathComponent().deletingLastPathComponent()
+        if bundle.pathExtension == "app" {
+            return [directory, bundle.deletingLastPathComponent()]
+        }
+        guard directory.pathComponents.contains(".build") else { return [directory] }
+        var directories = [directory]
+        while directories.count < 6, let last = directories.last, last.path != "/" {
+            directories.append(last.deletingLastPathComponent())
+        }
+        return directories
+    }
+
     static func candidateExecutableURLs(
         environment: [String: String],
-        currentDirectoryURL: URL,
         processExecutableURL: URL
     ) -> [URL] {
         var candidates: [URL] = []
@@ -470,28 +510,17 @@ struct OctCLIService {
             candidates.append(standardized)
         }
 
-        if let explicit = environment["OCT_MENUBAR_OCT_PATH"], !explicit.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        if let explicit = environment["OCT_MENUBAR_OCT_PATH"], explicit.hasPrefix("/") {
             append(URL(fileURLWithPath: explicit))
         }
 
         let cliName = isBetaHelperProcess(processExecutableURL) ? "oct-beta" : "oct"
-        let baseDirectories = [
-            currentDirectoryURL,
-            processExecutableURL.deletingLastPathComponent(),
-        ]
-
-        for base in baseDirectories {
-            var cursor = base.standardizedFileURL
-            for _ in 0..<6 {
-                append(cursor.appendingPathComponent(cliName))
-                let parent = cursor.deletingLastPathComponent()
-                if parent.path == cursor.path { break }
-                cursor = parent
-            }
+        for directory in helperSearchDirectories(processExecutableURL) {
+            append(directory.appendingPathComponent(cliName))
         }
 
         if let rawPath = environment["PATH"] {
-            for component in rawPath.split(separator: ":") where !component.isEmpty {
+            for component in rawPath.split(separator: ":") where component.hasPrefix("/") {
                 append(URL(fileURLWithPath: String(component)).appendingPathComponent(cliName))
             }
         }

@@ -17,18 +17,27 @@ import (
 // agent-update schedule surface can be tested without touching launchd.
 type fakeConfigScheduler struct {
 	current     schedule.CurrentSchedule
+	refresh     schedule.CurrentSchedule // session-refresh job
 	describeErr error
 	enabled     []schedule.CurrentSchedule
 	disabled    int
 }
 
-func (f *fakeConfigScheduler) Enable(_ schedule.Task, interval string, hour int) error {
+func (f *fakeConfigScheduler) Enable(task schedule.Task, interval string, hour int) error {
+	if task == schedule.SessionRefreshTask {
+		f.refresh = schedule.CurrentSchedule{Enabled: true, Interval: interval, Hour: hour}
+		return nil
+	}
 	f.enabled = append(f.enabled, schedule.CurrentSchedule{Enabled: true, Interval: interval, Hour: hour})
 	f.current = schedule.CurrentSchedule{Enabled: true, Interval: interval, Hour: hour}
 	return nil
 }
 
-func (f *fakeConfigScheduler) Disable(_ schedule.Task) error {
+func (f *fakeConfigScheduler) Disable(task schedule.Task) error {
+	if task == schedule.SessionRefreshTask {
+		f.refresh = schedule.CurrentSchedule{}
+		return nil
+	}
 	f.disabled++
 	f.current = schedule.CurrentSchedule{}
 	return nil
@@ -41,7 +50,10 @@ func (f *fakeConfigScheduler) Status(schedule.Task) (string, error) {
 	return "disabled", nil
 }
 
-func (f *fakeConfigScheduler) Describe(schedule.Task) (schedule.CurrentSchedule, error) {
+func (f *fakeConfigScheduler) Describe(task schedule.Task) (schedule.CurrentSchedule, error) {
+	if task == schedule.SessionRefreshTask && f.refresh.Enabled {
+		return f.refresh, f.describeErr
+	}
 	return f.current, f.describeErr
 }
 

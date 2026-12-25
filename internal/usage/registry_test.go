@@ -3,6 +3,8 @@ package usage
 import (
 	"context"
 	"testing"
+
+	"github.com/suho-han/one-click-ai-tools/internal/ui"
 )
 
 func TestRegistryCoversEveryFetcherKey(t *testing.T) {
@@ -81,6 +83,9 @@ func TestMatchProvider(t *testing.T) {
 // behaviors (colors, icons, compact letters) survive the registry derivation,
 // including unknown-name fallbacks.
 func TestDisplayHelpersDerivedFromRegistry(t *testing.T) {
+	origColor := ui.ColorEnabled
+	t.Cleanup(func() { ui.ColorEnabled = origColor })
+	ui.ColorEnabled = func() bool { return true }
 	t.Setenv("OCT_NO_ICONS", "")
 	t.Setenv("TERM", "xterm-256color")
 	t.Setenv("LC_ALL", "en_US.UTF-8")

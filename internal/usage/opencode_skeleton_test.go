@@ -105,8 +105,8 @@ func TestFetchOpenCodeUsage_NoLogs(t *testing.T) {
 	if !strings.HasPrefix(result.Message, "No data:") {
 		t.Fatalf("expected no-data message, got %q", result.Message)
 	}
-	if result.Used != "0" {
-		t.Fatalf("expected used=0, got %s", result.Used)
+	if result.Used != "n/a" {
+		t.Fatalf("expected used=n/a, got %s", result.Used)
 	}
 }
 

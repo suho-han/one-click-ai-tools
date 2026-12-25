@@ -185,7 +185,29 @@ var doctorCredentialsCmd = &cobra.Command{
 	Long: `Probe every provider's credential chain (env vars, credential files,
 keychain entries, CLI delegation) and report which source a usage fetch would
 pick. Local checks only: no network calls, and secret values are never read
-for display.`,
+for display.
+
+To properly fetch usage, ensure you are authenticated:
+  - Antigravity: Run 'agy' once; usage is parsed from 'agy usage' (agy 1.5.22+)
+  - Claude:  Run 'claude auth login'; fallback usage is parsed from 'claude --print /usage'
+  - Command Code: Run 'commandcode login' or set COMMAND_CODE_API_KEY
+  - Cursor CLI: Official CLI install is recommended; usage remains best-effort with local fallback
+  - Copilot: Configure your token via 'oct config'
+  - OpenCode: Reads usage from local session logs first (no API token)
+  - Codex:   Automatically reads from local session logs
+  - Kimi Code: Run 'kimi login' or set KIMI_CODE_API_KEY (experimental)
+  - Qwen Code: Counts local usage records; daily cap is configurable (qwen_daily_limit) (experimental)
+  - MiniMax:  Set MINIMAX_CODING_API_KEY (or MINIMAX_API_KEY) (experimental)
+
+Standalone providers (fetched only when listed in agent_order or enabled_tools):
+  - Z.ai (GLM):   Set ZAI_API_KEY / ZHIPU_API_KEY, or sign in via 'opencode auth login' (experimental)
+  - DeepSeek:     Set DEEPSEEK_API_KEY (experimental)
+  - OpenRouter:   Set OPENROUTER_API_KEY (spending-limit tracking)
+  - Grok (xAI):   Run 'grok login' or set GROK_OAUTH_TOKEN (experimental)
+
+(experimental) = live API responses not yet verified against a real
+subscription; field shapes may still change. Verified live: codex, claude,
+commandcode, opencode, antigravity, openrouter.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		jsonMode, _ := cmd.Flags().GetBool("json")
 		verbose, _ := cmd.Flags().GetBool("verbose")

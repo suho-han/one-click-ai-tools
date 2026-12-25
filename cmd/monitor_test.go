@@ -58,6 +58,9 @@ func TestUsageSeverity(t *testing.T) {
 }
 
 func TestMonitorColorHelpers_DarkTerminalFriendly(t *testing.T) {
+	origColor := ui.ColorEnabled
+	t.Cleanup(func() { ui.ColorEnabled = origColor })
+	ui.ColorEnabled = func() bool { return true }
 	if got := colorizeSeverityLabel("CRIT"); got != "\x1b[1;91mCRIT\x1b[0m" {
 		t.Fatalf("unexpected CRIT color label: %q", got)
 	}

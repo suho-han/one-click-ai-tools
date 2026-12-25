@@ -136,3 +136,19 @@ func TestHasWindowsExecutableExt(t *testing.T) {
 		}
 	}
 }
+
+func TestLookPathSkipsRelativeEntries(t *testing.T) {
+	dir := t.TempDir()
+	name := "oct-relative-tool"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	t.Setenv("PATH", ".")
+	if path, err := LookPath(name); err == nil {
+		t.Fatalf("resolved %s from the working directory", path)
+	}
+}

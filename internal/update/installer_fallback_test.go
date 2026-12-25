@@ -21,7 +21,7 @@ func TestStandaloneInstallerPropagatesDownloadFailure(t *testing.T) {
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	tool := Tool{Name: "Kimi Code", BinaryName: "kimi"}
 	for _, manager := range []Manager{CursorAgent, AntigravityInstaller, KimiInstaller} {
-		output, err := runInstallWithFallback(t.Context(), manager, tool)
+		output, _, err := runInstallWithFallback(t.Context(), manager, tool)
 		if err == nil || !strings.Contains(string(output), "download failed") {
 			t.Fatalf("%s installer returned output %q, error %v; want curl failure", manager, output, err)
 		}

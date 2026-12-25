@@ -229,7 +229,7 @@ func fetchGrokUsageForHome(ctx context.Context, home string, provider string) Us
 	}
 	result.SourceDetail = fmt.Sprintf("auth_source=%s", source)
 
-	billingEndpoint := os.Getenv("OCT_GROK_USAGE_ENDPOINT")
+	billingEndpoint := endpointOverride("OCT_GROK_USAGE_ENDPOINT")
 	if billingEndpoint == "" {
 		billingEndpoint = grokBillingEndpoint
 	}
@@ -266,7 +266,7 @@ func fetchGrokUsageForHome(ctx context.Context, home string, provider string) Us
 	}
 
 	// Plan tier is enrichment only: a settings failure must not fail the row.
-	settingsEndpoint := os.Getenv("OCT_GROK_SETTINGS_ENDPOINT")
+	settingsEndpoint := endpointOverride("OCT_GROK_SETTINGS_ENDPOINT")
 	if settingsEndpoint == "" {
 		settingsEndpoint = grokSettingsEndpoint
 	}

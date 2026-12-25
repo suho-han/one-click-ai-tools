@@ -27,9 +27,28 @@ type Client struct {
 
 var DefaultClient = &Client{
 	HTTPClient: &http.Client{
-		Timeout: 30 * time.Second,
+		Timeout:       30 * time.Second,
+		CheckRedirect: checkRedirect,
 	},
 	MaxRetries: 3,
+}
+
+// maxRedirects matches net/http's default cap, which a custom CheckRedirect
+// replaces.
+const maxRedirects = 10
+
+// checkRedirect refuses an https to http redirect: net/http keeps the
+// Authorization header when the host is unchanged, which would send it in
+// cleartext. Redirects to an unrelated host need no handling here: net/http
+// drops Authorization itself, and no provider puts a secret in another header.
+func checkRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= maxRedirects {
+		return fmt.Errorf("stopped after %d redirects", maxRedirects)
+	}
+	if via[len(via)-1].URL.Scheme == "https" && req.URL.Scheme == "http" {
+		return errors.New("refused redirect from https to http")
+	}
+	return nil
 }
 
 // retrySleep waits out the backoff but aborts on ctx cancellation so a

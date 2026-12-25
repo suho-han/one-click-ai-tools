@@ -8,6 +8,12 @@ without breakage.
 **Contract version:** as of v0.1.6-beta.3 (2026-09-18). Additive only since:
 `history` was added 2026-11-12, `history.activity_24h` 2026-12-22.
 
+**Changed 2026-12-25:** a provider without a measurement (not signed in, no
+local logs, no window reported) now has `used: "n/a"`, `status: "warn"` and no
+`buckets`. It used to report `used: "0"`, in some cases with `status: "ok"`.
+A fetch that timed out carries the same `provider` value as a finished one
+(`claude-code`, `antigravity`) and `used: "n/a"`.
+
 ## Stability promise
 
 Guaranteed:
@@ -53,14 +59,14 @@ directly and treat message heuristics as internal.
 
 | Field | Type | Presence | Meaning |
 | --- | --- | --- | --- |
-| `provider` | string | always | Canonical provider id (e.g. `claude-code`, `codex`, `gemini`). Stable across versions. |
+| `provider` | string | always | Canonical provider id (e.g. `claude-code`, `codex`, `antigravity`). Stable across versions. |
 | `plan` | string | optional | Subscription plan name as reported by the provider (e.g. `pro`, `prolite`). |
 | `plan_source` | string | optional | Where the plan was detected from (diagnostic aid, free-form text). |
 | `status` | string | always | `ok`, `warn`, or `error`. `warn` = fetched with caveats (partial data, fallback path, credentials about to fail); `error` = no usable data. |
 | `auth_required` | boolean | optional | `true` for an expired or rejected CLI-managed session, including while cached usage is available. May be absent for API keys, rate limits and transient network errors. |
 | `can_reconnect` | boolean | optional | `true` when macOS can resolve the interactive login command for this row. Computed locally at JSON output time. Show **Re-auth** only when both this field and `auth_required` are true. The original `status` remains unchanged. |
 | `used` | string | always | Usage value as a **decimal string** (not a number), e.g. `"42.5"`. Empty string or `"n/a"` when no data. String-on-purpose: it preserves provider formatting and distinguishes `0` from unknown. |
-| `unit` | string | always | `percent`, `requests`, `sessions`, `msgs`, or `USD`. New units may be added. |
+| `unit` | string | always | `percent`, `requests`, `sessions`, `msgs`, `AIC` (Copilot), or `USD`. New units may be added. |
 | `buckets` | map[string]string | optional | Per-window values, same string convention as `used`. Window keys seen today: `5h`, `7d`, `1m`; each provider emits its own subset. |
 | `bucket_resets` | map[string]string | optional | Per-window reset timestamps. **Format is currently provider-dependent**: RFC 3339 (e.g. `2026-09-26T08:00:00+09:00`) for some providers, unix-epoch-seconds-as-string (e.g. `1790412359`) for others. Do not assume one format; normalize by checking the first character for `[0-9]`. |
 | `reset_credits` | integer | optional | Unexpired reset credits reported by Codex or Claude. `0` means no credits in the reported inventory; omitted means the count is unavailable. Check `reset_credits_cached_at` before treating the count as live. |

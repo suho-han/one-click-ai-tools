@@ -99,7 +99,7 @@ func FetchOpenCodeUsage(ctx context.Context) UsageResult {
 		Plan:       "opencode-go",
 		PlanSource: "remote_api",
 		Period:     "current",
-		Used:       "0",
+		Used:       "n/a",
 		Limit:      "100",
 		Unit:       "percent",
 		Source:     "remote",
@@ -116,7 +116,7 @@ func FetchOpenCodeUsage(ctx context.Context) UsageResult {
 	result.SourceDetail = fmt.Sprintf("auth_source=%s", source)
 
 	// Allow endpoint override for testing
-	endpoint := os.Getenv("OCT_OPENCODE_USAGE_ENDPOINT")
+	endpoint := endpointOverride("OCT_OPENCODE_USAGE_ENDPOINT")
 	if endpoint == "" {
 		endpoint = openCodeGoUsageEndpoint
 	}
@@ -170,6 +170,8 @@ func FetchOpenCodeUsage(ctx context.Context) UsageResult {
 		result.Used = result.Buckets["7d"]
 	case result.Buckets["1m"] != "":
 		result.Used = result.Buckets["1m"]
+	default:
+		return noData(result, "No data: OpenCode Go API reported no usage window")
 	}
 
 	result.Message = "Fetched from OpenCode Go API"

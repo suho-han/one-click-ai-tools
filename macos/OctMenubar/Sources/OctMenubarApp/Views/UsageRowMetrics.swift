@@ -27,10 +27,12 @@ enum UsageRowMetrics {
         var countdowns: [String] = []
         for provider in providers {
             for metric in provider.metrics {
-                labels.append(metric.label)
+                labels.append(metric.cardLabel)
                 values.append(metric.value)
                 if let resetsIn = metric.resetsIn {
-                    countdowns.append(resetsIn)
+                    // The countdown changes while the popover is open; this
+                    // is about the widest it gets.
+                    countdowns.append(contentsOf: [resetsIn, "23h 59m"])
                 }
             }
         }

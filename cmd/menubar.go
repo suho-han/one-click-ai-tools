@@ -23,7 +23,7 @@ var menubarDaemonJSON bool
 // menubar looked different from the documented one. It lives outside the
 // darwin-tagged files so the cross-platform test matrix can pin its wording.
 func warnLegacyMenubarFallback(w io.Writer) {
-	fmt.Fprintln(w, "oct: Swift menubar helper not found; falling back to the legacy menubar. Build it with 'oct menubar build-helper' or install it with 'oct menubar install-helper' (see 'oct menubar doctor').")
+	fmt.Fprintln(w, "oct: Swift menubar helper not found; falling back to the legacy menubar; "+menubarHelperInstallHint+". See 'oct menubar doctor'.")
 }
 
 var (
@@ -147,6 +147,7 @@ var menubarBuildHelperCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
+		fmt.Fprintf(cmd.ErrOrStderr(), "building from %s\n", projectDir)
 		return buildMenubarHelper(cmd.Context(), projectDir, cmd.OutOrStdout(), cmd.ErrOrStderr())
 	},
 }
@@ -162,6 +163,7 @@ var menubarInstallHelperCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
+		fmt.Fprintf(cmd.ErrOrStderr(), "installing the helper built in %s\n", projectDir)
 		dst, err := installMenubarHelper(projectDir)
 		if err != nil {
 			return err
@@ -207,7 +209,8 @@ controls the registration directly.`,
 	Example: `  oct menubar daemon              show status
   oct menubar daemon --json       status as JSON
   oct menubar daemon enable       register (starts at login, and now if idle)
-  oct menubar daemon disable      unregister`,
+  oct menubar daemon disable      unregister (and stop what it started)
+  oct menubar daemon disable --keep-running   unregister only`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if menubarDaemonJSON {
 			payload, err := menubarDaemonStatusJSON()
@@ -238,7 +241,8 @@ var menubarDaemonDisableCmd = &cobra.Command{
 	Use:   "disable",
 	Short: "Unregister the menubar daemon from starting at login",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return disableMenubarDaemon(cmd.OutOrStdout())
+		keepRunning, _ := cmd.Flags().GetBool("keep-running")
+		return disableMenubarDaemon(cmd.OutOrStdout(), keepRunning)
 	},
 }
 
@@ -415,5 +419,6 @@ func init() {
 	menubarCmd.AddCommand(menubarDaemonCmd)
 	menubarDaemonCmd.AddCommand(menubarDaemonEnableCmd)
 	menubarDaemonCmd.AddCommand(menubarDaemonDisableCmd)
+	menubarDaemonDisableCmd.Flags().Bool("keep-running", false, "do not stop the menubar the daemon started")
 	rootCmd.AddCommand(menubarCmd)
 }

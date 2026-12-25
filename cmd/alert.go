@@ -4,9 +4,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -35,6 +38,9 @@ Use the subcommands below for advanced provider thresholds, alert tests, and sno
   oct alert snooze set --duration 2h
   oct alert test --provider codex --window 5h --value 91`,
 	RunE: func(cmd *cobra.Command, args []string) error {
+		if !isTerminalPrompt(cmd.InOrStdin(), cmd.OutOrStdout()) {
+			return errors.New("interactive alert setup needs a terminal; use oct alert config set <key> <value>")
+		}
 		return runInteractiveAlert(cmd.InOrStdin(), cmd.OutOrStdout())
 	},
 }
@@ -49,19 +55,69 @@ var alertConfigShowCmd = &cobra.Command{
 	Short: "Show effective usage alert config",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		cfg := buildAlertConfigFromViper(viper.GetBool("usage_alert_enabled"))
-		payload, err := json.MarshalIndent(cfg, "", "  ")
-		if err != nil {
-			return fmt.Errorf("failed to encode alert config: %w", err)
+		if asJSON, _ := cmd.Flags().GetBool("json"); asJSON {
+			enc := json.NewEncoder(cmd.OutOrStdout())
+			enc.SetIndent("", "  ")
+			return enc.Encode(alertConfigReportFrom(cfg))
 		}
-		fmt.Fprintln(cmd.OutOrStdout(), string(payload))
+		printAlertConfig(cmd.OutOrStdout(), cfg)
 		return nil
 	},
+}
+
+type alertConfigReport struct {
+	Enabled            bool                          `json:"enabled"`
+	ThresholdPercent   float64                       `json:"threshold_percent"`
+	CooldownMinutes    int                           `json:"cooldown_minutes"`
+	QuietUntil         string                        `json:"quiet_until,omitempty"`
+	StatePath          string                        `json:"state_path"`
+	Thresholds         map[string]float64            `json:"thresholds"`
+	ProviderThresholds map[string]map[string]float64 `json:"provider_thresholds"`
+}
+
+func alertConfigReportFrom(cfg notify.UsageAlertConfig) alertConfigReport {
+	report := alertConfigReport{
+		Enabled:            cfg.Enabled,
+		ThresholdPercent:   cfg.ThresholdPct,
+		CooldownMinutes:    cfg.CooldownMinutes,
+		StatePath:          getAlertStatePath(),
+		Thresholds:         cfg.GlobalThresholds,
+		ProviderThresholds: cfg.ProviderThreshold,
+	}
+	if cfg.QuietUntil.After(time.Now()) {
+		report.QuietUntil = cfg.QuietUntil.Format(time.RFC3339)
+	}
+	return report
+}
+
+func printAlertConfig(w io.Writer, cfg notify.UsageAlertConfig) {
+	fmt.Fprintf(w, "enabled: %t\n", cfg.Enabled)
+	fmt.Fprintf(w, "threshold_percent: %s\n", formatAlertSettingNumber(cfg.ThresholdPct))
+	fmt.Fprintf(w, "cooldown_minutes: %d\n", cfg.CooldownMinutes)
+	fmt.Fprintf(w, "quiet: %s\n", alertQuietDisplay(cfg, time.Now()))
+	for _, window := range slices.Sorted(maps.Keys(cfg.GlobalThresholds)) {
+		fmt.Fprintf(w, "threshold.%s: %s\n", window, formatAlertSettingNumber(cfg.GlobalThresholds[window]))
+	}
+	for _, provider := range slices.Sorted(maps.Keys(cfg.ProviderThreshold)) {
+		windows := cfg.ProviderThreshold[provider]
+		for _, window := range slices.Sorted(maps.Keys(windows)) {
+			fmt.Fprintf(w, "provider.%s.%s: %s\n", provider, window, formatAlertSettingNumber(windows[window]))
+		}
+	}
+	fmt.Fprintf(w, "state file: %s\n", getAlertStatePath())
 }
 
 var alertConfigSetCmd = &cobra.Command{
 	Use:   "set <key> <value>",
 	Short: "Set usage alert config value",
-	Args:  cobra.ExactArgs(2),
+	Long: `Set one usage alert value. Keys:
+  enabled                       true or false
+  threshold_percent             default alert threshold (above 0, up to 99)
+  cooldown_minutes              minutes between repeat alerts
+  quiet                         off, 1h, 2h, 4h, 6h or 12h
+  threshold.<window>            threshold for one window (5h, 7d, 1m, default)
+  provider.<name>.<window>      threshold for one provider and window`,
+	Args: cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		key := strings.TrimSpace(args[0])
 		val := strings.TrimSpace(args[1])
@@ -126,7 +182,14 @@ var alertTestCmd = &cobra.Command{
 		}
 
 		cfg := buildAlertConfigFromViper(true)
-		cfg.StatePath = viper.GetString("usage_alert_state_path")
+		// A synthetic value must neither start nor clear a real cooldown, and a
+		// real one must not swallow the test, so use a throwaway state file.
+		stateDir, err := os.MkdirTemp("", "oct-alert-test-")
+		if err != nil {
+			return fmt.Errorf("alert test failed: %w", err)
+		}
+		defer os.RemoveAll(stateDir)
+		cfg.StatePath = filepath.Join(stateDir, "state.json")
 
 		r := usage.UsageResult{Provider: provider, Unit: "percent", Used: fmt.Sprintf("%.1f", value), Buckets: map[string]string{window: fmt.Sprintf("%.1f", value)}}
 		now := time.Now()
@@ -151,7 +214,7 @@ var alertTestCmd = &cobra.Command{
 
 		priority := alertPriorityLabel(value, threshold)
 		fmt.Fprintf(cmd.OutOrStdout(), "provider=%s window=%s value=%.1f threshold=%.1f priority=%s quiet=%s\n", provider, window, value, threshold, priority, alertQuietDisplay(cfg, now))
-		fmt.Fprintln(cmd.OutOrStdout(), "test executed (notification may be suppressed by cooldown/quiet timer/snooze).")
+		fmt.Fprintln(cmd.OutOrStdout(), "test executed (notification may be suppressed by the quiet timer; cooldown and snooze are not applied).")
 		return nil
 	},
 }
@@ -254,6 +317,8 @@ func setAlertConfigValue(key, val string) error {
 			return err
 		}
 		viper.Set("usage_alert_threshold_percent", f)
+		// A stored thresholds.default is evaluated first, so it has to follow.
+		viper.Set("usage_alert_thresholds.default", f)
 		return nil
 	case "quiet":
 		until, err := alertQuietUntilFromChoice(val)
@@ -509,6 +574,7 @@ func init() {
 	alertSnoozeCmd.AddCommand(alertSnoozeShowCmd)
 	alertSnoozeCmd.AddCommand(alertSnoozeClearCmd)
 
+	alertConfigShowCmd.Flags().Bool("json", false, "Output in JSON format")
 	alertTestCmd.Flags().String("provider", "codex", "provider name")
 	alertTestCmd.Flags().String("window", "5h", "window key (e.g. 5h, 7d, current)")
 	alertTestCmd.Flags().Float64("value", 90, "synthetic usage value percent")

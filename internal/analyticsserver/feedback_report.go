@@ -23,6 +23,10 @@ const (
 	maxReportsPerMinute = 10
 )
 
+// maxStoredReportBytes bounds all stored log archives together; the oldest are
+// dropped to make room. Swappable in tests.
+var maxStoredReportBytes int64 = 256 << 20
+
 // ingestFeedbackReport stores a feedback message together with the redacted
 // log zip produced by `oct feedback`. The request is multipart/form-data with
 // exactly two parts in order: "message" (text) and "logs" (application/zip).
@@ -141,6 +145,13 @@ func (s *Service) storeFeedbackReport(receivedAt, message string, logs []byte) e
 		return err
 	}
 	if _, err := tx.Exec("INSERT INTO feedback_attachments(feedback_id,received_at,data) VALUES(?,?,?)", id, receivedAt, logs); err != nil {
+		return err
+	}
+	// The archive just stored always stays: it is far below the cap.
+	if _, err := tx.Exec(`DELETE FROM feedback_attachments WHERE feedback_id IN (
+		SELECT feedback_id FROM (
+			SELECT feedback_id, SUM(LENGTH(data)) OVER (ORDER BY feedback_id DESC) AS total FROM feedback_attachments
+		) WHERE total > ? AND feedback_id <> ?)`, maxStoredReportBytes, id); err != nil {
 		return err
 	}
 	return tx.Commit()

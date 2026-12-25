@@ -58,6 +58,15 @@ var confirmInstallPrompt = defaultConfirmInstallPrompt
 // in tests.
 var installTimeout = 10 * time.Minute
 
+// brewUpdateTimeout bounds the `brew update` refresh, which runs before the
+// install ceiling starts. brewUpdateWaitDelay bounds the wait for output after
+// the kill, because brew's git/curl children can keep the pipes open. Both are
+// swappable in tests.
+var (
+	brewUpdateTimeout   = 5 * time.Minute
+	brewUpdateWaitDelay = 5 * time.Second
+)
+
 // ErrUpdateFailed marks a run where at least one tool failed to update;
 // callers can match it with errors.Is.
 var ErrUpdateFailed = errors.New("update failed")
@@ -83,7 +92,7 @@ func Run(ctx context.Context, opts ...Options) error {
 	}
 	emit := newEventEmitter(config.JSON, out)
 
-	enabledTools := viper.GetStringSlice("enabled_tools")
+	enabledTools := ConfiguredTools()
 	agentOrder := viper.GetStringSlice("agent_order")
 
 	orderedTools := GetOrderedTools(agentOrder)
@@ -100,7 +109,7 @@ func Run(ctx context.Context, opts ...Options) error {
 			emit.runDone(0)
 			return nil
 		}
-		fmt.Fprintln(out, "No tools selected for update.")
+		fmt.Fprintln(out, "No tools selected for update. Choose tools with: oct config")
 		return nil
 	}
 
@@ -137,9 +146,13 @@ func Run(ctx context.Context, opts ...Options) error {
 		if !config.JSON {
 			fmt.Fprintln(out, "Updating Homebrew...")
 		}
-		if brewOut, err := commandContextWithEnv(ctx, "brew", "update").CombinedOutput(); err != nil {
+		brewCtx, cancelBrew := context.WithTimeout(ctx, brewUpdateTimeout)
+		brewCmd := commandContextWithEnv(brewCtx, "brew", "update")
+		brewCmd.WaitDelay = brewUpdateWaitDelay
+		if brewOut, err := boundedCombinedOutput(brewCmd); err != nil {
 			fmt.Fprintf(os.Stderr, "brew update failed: %v\n%s\n", err, brewOut)
 		}
+		cancelBrew()
 	}
 
 	total := len(toolsToUpdate)
@@ -201,14 +214,22 @@ func Run(ctx context.Context, opts ...Options) error {
 		}
 		versionBefore := plan.VersionBefore
 		start := time.Now()
-		output, err := runInstallWithFallback(ctx, manager, tool)
+		output, local, err := runInstallWithFallback(ctx, manager, tool)
 		duration := time.Since(start).Round(time.Second)
 		durationSec := duration.Seconds()
-		versionAfter := manager.GetInstalledVersion(ctx, tool)
+		var versionAfter string
+		if local.prefix != "" {
+			// Compare the copy just installed with what it replaced, not
+			// with the untouched global one.
+			versionBefore = local.versionBefore
+			versionAfter = npmVersionAtPrefix(ctx, tool.Package, local.prefix)
+		} else {
+			versionAfter = manager.GetInstalledVersion(ctx, tool)
+		}
 
 		versionSummary := formatVersionSummary(versionBefore, versionAfter)
 		if err != nil {
-			if manager.IsNoChangeOutput(string(output)) {
+			if manager.noChangeDespiteError(string(output)) {
 				if config.JSON {
 					emit.toolDone(tool, EventStatusUpToDate, versionAfter, durationSec, "")
 				} else {
@@ -225,17 +246,26 @@ func Run(ctx context.Context, opts ...Options) error {
 			continue
 		}
 
+		shadowedBy := ""
+		if local.prefix != "" {
+			if _, path := firstResolvedBinary(tool); path != "" && !hasPathPrefix(path, local.prefix) {
+				shadowedBy = path
+			}
+		}
 		alreadyUpToDate := isAlreadyUpToDate(manager, versionBefore, versionAfter, string(output))
 		if config.JSON {
+			status := EventStatusUpdated
 			if alreadyUpToDate {
-				emit.toolDone(tool, EventStatusUpToDate, versionAfter, durationSec, "")
-			} else {
-				emit.toolDone(tool, EventStatusUpdated, versionAfter, durationSec, "")
+				status = EventStatusUpToDate
 			}
+			emit.toolInstalled(tool, status, versionAfter, durationSec, shadowedBy)
 		} else if alreadyUpToDate {
 			fmt.Fprintf(out, "[%d/%d] %s ✓ Already up to date in %v%s\n", current, total, tool.Colorize(tool.Name), duration, versionSummary)
 		} else {
 			fmt.Fprintf(out, "[%d/%d] %s ✓ Updated successfully in %v%s\n", current, total, tool.Colorize(tool.Name), duration, versionSummary)
+		}
+		if shadowedBy != "" && !config.JSON {
+			fmt.Fprintf(out, "      Note: installed into %s, but PATH still resolves %s\n", local.prefix, shadowedBy)
 		}
 	}
 	if config.JSON {
@@ -444,6 +474,9 @@ func printPlans(w io.Writer, plans []Plan) {
 		}
 		fmt.Fprintf(w, "  package: %s\n", plan.Tool.Package)
 		fmt.Fprintf(w, "  command: %s\n", strings.Join(plan.InstallCommand, " "))
+		if _, ok := plan.Manager.remoteScript(); ok {
+			fmt.Fprintln(w, "  remote script: downloads and executes")
+		}
 	}
 }
 
@@ -456,51 +489,61 @@ func anyBrewManaged(ctx context.Context, tools []Tool) bool {
 	return false
 }
 
-func runInstallWithFallback(ctx context.Context, manager Manager, t Tool) ([]byte, error) {
+// prefixInstall describes an install that succeeded into its own npm prefix
+// instead of the manager's usual location; the zero value means it did not.
+type prefixInstall struct {
+	prefix        string
+	versionBefore string // version under prefix before the install
+}
+
+func runInstallWithFallback(ctx context.Context, manager Manager, t Tool) (output []byte, local prefixInstall, err error) {
 	if manager != Npm {
 		cmd := manager.InstallCommandCtx(ctx, t)
-		output, err := cmd.CombinedOutput()
-		if err == nil {
-			return output, nil
-		}
-		return output, err
+		output, err = boundedCombinedOutput(cmd)
+		return output, prefixInstall{}, err
 	}
 
-	output, err := runNpmInstallRecoveringConflicts(ctx, t.Package, "")
+	output, err = runNpmInstallRecoveringConflicts(ctx, t.Package, "")
 	if err == nil {
-		return output, nil
+		return output, prefixInstall{}, nil
 	}
 	if isNpmConflictError(string(output)) {
 		forceOut, forceErr := runNpmInstallRecoveringConflicts(ctx, t.Package, "", "--force")
 		if forceErr == nil {
-			return forceOut, nil
+			return forceOut, prefixInstall{}, nil
 		}
 		if !isNpmPermissionError(string(forceOut)) {
-			return forceOut, forceErr
+			return forceOut, prefixInstall{}, forceErr
 		}
 		return runLocalNpmInstall(ctx, t, forceOut, forceErr)
 	}
 	if !isNpmPermissionError(string(output)) {
-		return output, err
+		return output, prefixInstall{}, err
 	}
 	return runLocalNpmInstall(ctx, t, output, err)
 }
 
-func runLocalNpmInstall(ctx context.Context, t Tool, originalOutput []byte, originalErr error) ([]byte, error) {
+func runLocalNpmInstall(ctx context.Context, t Tool, originalOutput []byte, originalErr error) ([]byte, prefixInstall, error) {
 	home, homeErr := os.UserHomeDir()
 	if homeErr != nil || strings.TrimSpace(home) == "" {
-		return originalOutput, originalErr
+		return originalOutput, prefixInstall{}, originalErr
 	}
 
-	localPrefix := home + "/.local"
-	fallbackOut, fallbackErr := runNpmInstallRecoveringConflicts(ctx, t.Package, localPrefix)
-	if fallbackErr != nil {
-		if isNpmConflictError(string(fallbackOut)) {
-			return runNpmInstallRecoveringConflicts(ctx, t.Package, localPrefix, "--force")
-		}
-		return fallbackOut, fallbackErr
+	localPrefix := filepath.Join(home, ".local")
+	versionBefore := npmVersionAtPrefix(ctx, t.Package, localPrefix)
+	output, err := runNpmInstallRecoveringConflicts(ctx, t.Package, localPrefix)
+	if err != nil && isNpmConflictError(string(output)) {
+		output, err = runNpmInstallRecoveringConflicts(ctx, t.Package, localPrefix, "--force")
 	}
-	return fallbackOut, nil
+	if err != nil {
+		return output, prefixInstall{}, err
+	}
+	return output, prefixInstall{prefix: localPrefix, versionBefore: versionBefore}, nil
+}
+
+func npmVersionAtPrefix(ctx context.Context, pkg, prefix string) string {
+	out, _ := probeOutput(commandContextWithEnv(ctx, "npm", "list", "-g", "--prefix", prefix, pkg, "--depth=0"))
+	return parseVersionFromAtSuffix(string(out), pkg)
 }
 
 func isNpmPermissionError(output string) bool {
@@ -524,7 +567,7 @@ func runNpmInstall(ctx context.Context, pkg, prefix string, extraArgs ...string)
 	args = append(args, extraArgs...)
 	args = append(args, pkg)
 	cmd := commandContextWithEnv(ctx, "npm", args...)
-	return cmd.CombinedOutput()
+	return boundedCombinedOutput(cmd)
 }
 
 func runNpmInstallRecoveringConflicts(ctx context.Context, pkg, prefix string, extraArgs ...string) ([]byte, error) {

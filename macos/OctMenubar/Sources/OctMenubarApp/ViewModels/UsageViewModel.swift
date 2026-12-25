@@ -20,6 +20,9 @@ final class UsageViewModel: ObservableObject {
     @Published var resetCreditError: String?
     @Published var reconnectError: String?
     @Published private(set) var isOpeningReconnectTerminal = false
+    @Published private(set) var isRestarting = false
+    /// Why a restart was not started; the running app stays open.
+    @Published var restartError: String?
 
     /// After a stream failure, wait before spawning another watch helper so
     /// an older CLI that does not understand --watch is not respawned every
@@ -30,6 +33,25 @@ final class UsageViewModel: ObservableObject {
     private let configurationStore: ConfigurationStore
     private let usesUsageStream: Bool
     private var refreshTimer: Timer?
+    private var timerInterval: TimeInterval?
+    private var lastRefresh: Date?
+    /// A configuration change landed during a refresh that started before it.
+    private var needsAnotherRefresh = false
+    /// Opening the popover refreshes usage older than this, or older than the
+    /// refresh rate when that is shorter.
+    static let staleOnOpenAge: TimeInterval = 5 * 60
+    private var usageSettings: UsageSettings?
+
+    /// The part of the configuration that decides which cards exist.
+    private struct UsageSettings: Equatable {
+        let tools: [String]
+        let accounts: [ConfigAccount]
+
+        init(_ configuration: ConfigurationSnapshot) {
+            tools = configuration.tools.filter(\.enabled).map(\.binaryName)
+            accounts = configuration.accounts
+        }
+    }
     private var configurationCancellable: AnyCancellable?
     private var streamClient: UsageStreamClient?
     private var streamActive = false
@@ -54,8 +76,8 @@ final class UsageViewModel: ObservableObject {
         // from reading the stale interval via objectWillChange.
         configurationCancellable = configurationStore.$snapshot
             .receive(on: RunLoop.main)
-            .sink { [weak self] _ in
-                self?.scheduleRefreshTimer()
+            .sink { [weak self] configuration in
+                self?.configurationDidChange(configuration)
             }
         scheduleRefreshTimer()
         // Initial load: start the resident watch helper (whose first fetch
@@ -66,6 +88,23 @@ final class UsageViewModel: ObservableObject {
     func setPopoverVisible(_ visible: Bool) {
         guard isPopoverVisible != visible else { return }
         isPopoverVisible = visible
+        let limit = min(currentRefreshInterval(), Self.staleOnOpenAge)
+        if visible, lastRefresh.map({ Date().timeIntervalSince($0) >= limit }) ?? true {
+            refresh()
+        }
+    }
+
+    private func configurationDidChange(_ configuration: ConfigurationSnapshot?) {
+        scheduleRefreshTimer()
+        guard let configuration else { return }
+        let settings = UsageSettings(configuration)
+        defer { usageSettings = settings }
+        guard let usageSettings, usageSettings != settings else { return }
+        if isRefreshing {
+            needsAnotherRefresh = true
+        } else {
+            refresh()
+        }
     }
 
     func refresh(now: Date = Date()) {
@@ -158,8 +197,22 @@ final class UsageViewModel: ObservableObject {
         if isRefreshing {
             finishRefresh(generation: generation, outcome: .success(fresh))
         } else {
-            snapshot = fresh
+            publish(fresh)
         }
+    }
+
+    private func publish(_ fresh: UsageSnapshot) {
+        let now = Date()
+        var next = fresh
+        if hasSuccessfulSnapshot, let lastRefresh {
+            next = fresh.keepingLastGood(from: snapshot, measuredAt: lastRefresh, now: now)
+        }
+        // Settings may have changed while the request was in flight.
+        next.autoRefreshLabel = DurationFormatter.label(for: currentRefreshInterval())
+        snapshot = next
+        lastRefresh = now
+        hasSuccessfulSnapshot = true
+        refreshError = nil
     }
 
     private func handleStreamTermination(_ message: String) {
@@ -199,12 +252,8 @@ final class UsageViewModel: ObservableObject {
         watchdogTask?.cancel()
         watchdogTask = nil
         switch outcome {
-        case .success(var fresh):
-            // Settings may have changed while the request was in flight.
-            fresh.autoRefreshLabel = DurationFormatter.label(for: currentRefreshInterval())
-            snapshot = fresh
-            hasSuccessfulSnapshot = true
-            refreshError = nil
+        case .success(let fresh):
+            publish(fresh)
         case .failure(let message):
             if hasSuccessfulSnapshot {
                 refreshError = message
@@ -213,6 +262,10 @@ final class UsageViewModel: ObservableObject {
             }
         }
         isRefreshing = false
+        if needsAnotherRefresh {
+            needsAnotherRefresh = false
+            refresh()
+        }
     }
 
     func reconnect(_ provider: ProviderCard) {
@@ -266,19 +319,22 @@ final class UsageViewModel: ObservableObject {
     /// Stops this helper and starts a fresh detached one. The replacement is
     /// already queued in a detached shell when this returns, so terminating
     /// right away cannot leave the menubar down; a spawn failure surfaces as
-    /// action feedback instead of quitting.
+    /// action feedback instead of quitting, and so does an oct that no longer
+    /// runs.
     func restartHelper() {
-        do {
-            try service.restartHelperDetached()
-        } catch {
-            if hasSuccessfulSnapshot {
-                refreshError = error.localizedDescription
-            } else {
-                snapshot = .error(message: error.localizedDescription, refreshInterval: currentRefreshInterval())
+        guard !isRestarting else { return }
+        isRestarting = true
+        Task {
+            defer { isRestarting = false }
+            do {
+                try await service.verifyRunnable()
+                try service.restartHelperDetached()
+            } catch {
+                restartError = error.localizedDescription
+                return
             }
-            return
+            NSApp.terminate(nil)
         }
-        NSApp.terminate(nil)
     }
 
     private func currentRefreshInterval() -> TimeInterval {
@@ -286,8 +342,12 @@ final class UsageViewModel: ObservableObject {
     }
 
     private func scheduleRefreshTimer() {
-        refreshTimer?.invalidate()
         let interval = currentRefreshInterval()
+        // Every settings or popover reload lands here. Restarting the timer
+        // each time would keep pushing the next refresh back.
+        guard timerInterval != interval else { return }
+        timerInterval = interval
+        refreshTimer?.invalidate()
         let label = DurationFormatter.label(for: interval)
         if !snapshot.isPlaceholder, snapshot.autoRefreshLabel != label {
             snapshot.autoRefreshLabel = label

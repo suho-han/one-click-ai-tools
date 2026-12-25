@@ -51,18 +51,18 @@ func colorizeProvider(label string, provider string) string {
 	if !ok || entry.ColorCode == "" {
 		return label
 	}
-	return "\x1b[1;" + entry.ColorCode + "m" + label + "\x1b[0m"
+	return ui.Paint("1;"+entry.ColorCode, label)
 }
 
 func colorizeStatus(label string, status string) string {
 	s := strings.ToLower(strings.TrimSpace(status))
 	switch s {
 	case "ok":
-		return "\x1b[1;92m" + label + "\x1b[0m"
+		return ui.Paint("1;92", label)
 	case "warn":
-		return "\x1b[1;93m" + label + "\x1b[0m"
+		return ui.Paint("1;93", label)
 	default:
-		return "\x1b[1;91m" + label + "\x1b[0m"
+		return ui.Paint("1;91", label)
 	}
 }
 
@@ -70,9 +70,9 @@ func colorizeMessage(message string, status string) string {
 	s := strings.ToLower(strings.TrimSpace(status))
 	switch s {
 	case "warn":
-		return "\x1b[93m" + message + "\x1b[0m"
+		return ui.Paint("93", message)
 	case "error":
-		return "\x1b[91m" + message + "\x1b[0m"
+		return ui.Paint("91", message)
 	default:
 		return message
 	}

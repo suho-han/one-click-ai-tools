@@ -3,7 +3,6 @@ package usage
 import (
 	"context"
 	"fmt"
-	"os"
 	"strconv"
 
 	"github.com/suho-han/one-click-ai-tools/internal/netclient"
@@ -73,7 +72,7 @@ func FetchOpenRouterUsage(ctx context.Context) UsageResult {
 		return result
 	}
 
-	endpoint := os.Getenv("OCT_OPENROUTER_USAGE_ENDPOINT")
+	endpoint := endpointOverride("OCT_OPENROUTER_USAGE_ENDPOINT")
 	if endpoint == "" {
 		endpoint = openRouterKeyEndpoint
 	}

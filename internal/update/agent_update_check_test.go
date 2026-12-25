@@ -33,6 +33,8 @@ func stubCheckManagersOnPath(t *testing.T, outdatedShell, viewVersion string) {
 			mode = "json1"
 		} else if strings.Contains(outdatedShell, "echo '{}'") {
 			mode = "json0"
+		} else if strings.Contains(outdatedShell, "ENOTFOUND") {
+			mode = "jsonerr"
 		}
 		t.Setenv("OCT_UPDATE_TEST_OUTDATED", mode)
 	}

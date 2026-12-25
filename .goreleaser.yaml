@@ -3,7 +3,8 @@ project_name: one-click-ai-tools
 
 before:
   hooks:
-    - go mod tidy
+    - go mod download
+    - go mod verify
 
 builds:
   - id: core-nocgo

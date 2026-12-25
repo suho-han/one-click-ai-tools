@@ -53,12 +53,12 @@ func upsertAccount(provider, name, home string) (bool, error) {
 	for i, entry := range entries {
 		if entry.Provider == provider && entry.Name == name {
 			entries[i].Home = home
-			viper.Set("accounts", accountEntriesForConfig(entries))
+			setAccountEntries(entries)
 			return true, nil
 		}
 	}
 	entries = append(entries, usage.AccountEntry{Provider: provider, Name: name, Home: home})
-	viper.Set("accounts", accountEntriesForConfig(entries))
+	setAccountEntries(entries)
 	return false, nil
 }
 
@@ -113,7 +113,13 @@ func applyConfigAccountsEntries(normalized []usage.AccountEntry) {
 		}
 	}
 	combined = append(combined, normalized...)
-	viper.Set("accounts", accountEntriesForConfig(combined))
+	setAccountEntries(combined)
+}
+
+// setAccountEntries replaces every account entry. The legacy codex_accounts
+// list is emptied because its entries are already part of the merged list.
+func setAccountEntries(entries []usage.AccountEntry) {
+	viper.Set("accounts", accountEntriesForConfig(entries))
 	if viper.Get("codex_accounts") != nil {
 		viper.Set("codex_accounts", []map[string]string{})
 	}
@@ -190,7 +196,7 @@ func runDisconnectCodexAccountFlow(cmd *cobra.Command, alias string) error {
 		fmt.Fprintf(out, "No codex account named %s is registered — nothing to disconnect.\n", label)
 		return nil
 	}
-	viper.Set("accounts", accountEntriesForConfig(kept))
+	setAccountEntries(kept)
 	if err := writeConfig(); err != nil {
 		return fmt.Errorf("failed to write config: %w", err)
 	}
@@ -424,7 +430,7 @@ var configAccountRemoveCmd = &cobra.Command{
 		if !removed {
 			return fmt.Errorf("no %s account named %s (see 'oct config account list')", provider, name)
 		}
-		viper.Set("accounts", accountEntriesForConfig(kept))
+		setAccountEntries(kept)
 		if err := writeConfig(); err != nil {
 			return fmt.Errorf("failed to write config: %w", err)
 		}

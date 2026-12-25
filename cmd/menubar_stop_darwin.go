@@ -43,7 +43,7 @@ type menubarTargetProcess struct {
 }
 
 func findMenubarStopTargets() ([]menubarTargetProcess, error) {
-	out, err := syscmd.Output("ps", "-axo", "pid=,command=")
+	out, err := syscmd.Output("ps", "-x", "-U", strconv.Itoa(os.Getuid()), "-o", "pid=,command=")
 	if err != nil {
 		return nil, err
 	}

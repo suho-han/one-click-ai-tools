@@ -3,12 +3,17 @@ package usage
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/suho-han/one-click-ai-tools/internal/execenv"
 )
+
+// commandWaitDelay stays under the second that fetchAntigravityCLIUsage leaves
+// between its command timeout and the overall usage deadline.
+const commandWaitDelay = 500 * time.Millisecond
 
 // commandOutput runs a command with a per-command timeout derived from the
 // caller's context, so provider-wide cancellation (e.g. the GetUsage
@@ -32,11 +37,15 @@ func runCommandOutput(parent context.Context, timeout time.Duration, detachTTY b
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &out
+	cmd.WaitDelay = commandWaitDelay
 	if detachTTY {
 		detachCommandTTY(cmd)
 	}
 
-	if err := cmd.Run(); err != nil {
+	if err := execenv.IgnoreWaitDelay(cmd, cmd.Run()); err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil && !errors.Is(err, ctxErr) {
+			err = fmt.Errorf("%w (%w)", err, ctxErr)
+		}
 		trimmed := strings.TrimSpace(out.String())
 		if trimmed == "" {
 			return "", err

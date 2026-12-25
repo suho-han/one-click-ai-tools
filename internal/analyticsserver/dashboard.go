@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"html/template"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -59,6 +60,19 @@ type dashboard struct {
 	Installations []installationRow
 }
 
+// privateDashboardHost accepts only the names the dashboard is reached by: this
+// machine, or a tailnet name set by the proxy.
+func privateDashboardHost(host string) bool {
+	if name, _, err := net.SplitHostPort(host); err == nil {
+		host = name
+	}
+	host = strings.ToLower(strings.Trim(strings.TrimSuffix(host, "."), "[]"))
+	if ip := net.ParseIP(host); ip != nil {
+		return ip.IsLoopback()
+	}
+	return host == "localhost" || strings.HasSuffix(host, ".ts.net")
+}
+
 // DashboardHandler is exclusively for a separate, tailnet-private loopback listener.
 // Access control is enforced by the proxy, not by this handler.
 func (s *Service) DashboardHandler() http.Handler {
@@ -68,6 +82,10 @@ func (s *Service) DashboardHandler() http.Handler {
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "DENY")
+		if !privateDashboardHost(r.Host) {
+			http.Error(w, "unknown host", http.StatusMisdirectedRequest)
+			return
+		}
 		if r.URL.Path != "/oct-analytics" && r.URL.Path != "/oct-analytics/" {
 			http.NotFound(w, r)
 			return
