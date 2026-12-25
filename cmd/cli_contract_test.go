@@ -138,7 +138,8 @@ func TestConfigMigrationIgnoresEnvironmentTools(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := string(data); strings.Contains(got, "claude") || !strings.Contains(got, "- all") {
+	// All tools are stored as no entry, which older versions also understand.
+	if got := string(data); strings.Contains(got, "claude") || strings.Contains(got, "enabled_tools") || !strings.Contains(got, "config_version: 2") {
 		t.Fatalf("saved config:\n%s", got)
 	}
 }

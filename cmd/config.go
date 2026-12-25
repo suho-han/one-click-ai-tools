@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -74,6 +75,11 @@ func settingsToSave(settings *viper.Viper, configPath string) *viper.Viper {
 	out := viper.New()
 	for _, key := range settings.AllKeys() {
 		value := saved.Get(key)
+		// No enabled_tools means all tools in every version of oct. Older ones,
+		// such as a stable oct beside this beta, find no tool named "all".
+		if key == "enabled_tools" && slices.Equal(saved.GetStringSlice(key), []string{update.AllTools}) {
+			continue
+		}
 		fromEnv := fmt.Sprint(settings.Get(key)) != fmt.Sprint(value)
 		if fromEnv && !file.IsSet(key) {
 			continue
