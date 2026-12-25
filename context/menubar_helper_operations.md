@@ -64,6 +64,10 @@ or `OCT_UPDATE_NO_MENUBAR_RESTART=1`. When the menubar itself launched the updat
 (`OCT_TELEMETRY_SOURCE=menubar`), the CLI stays out of the way and the helper's own
 Restart/Later dialog handles it.
 
+`oct menubar daemon disable` unloads the login item, which also stops the menubar
+that launchd started from it. `--keep-running` only unregisters it; the Settings
+toggle uses that, because it runs inside that menubar.
+
 ## Expected behavior
 
 The status item shows icons only. The title mode defaults to `oct`, the icon of

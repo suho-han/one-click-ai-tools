@@ -160,7 +160,7 @@ oct monitor --once --sort-by used --desc --top 5 --compact
 oct alert
 
 # CLI로 세부 조정
-oct alert config show
+oct alert config show            # 스크립트용은 --json
 oct alert config set enabled true
 oct alert config set threshold_percent 85
 oct alert config set quiet 2h
@@ -195,7 +195,7 @@ oct session-refresh --dry-run                                       # 토큰 소
 
 ### 👀 사용량 전용 프로바이더 (설치 대상 아님, opt-in)
 
-설치/업데이트 대상 CLI는 아니지만 사용량 조회만 지원합니다. `agent_order` 또는 `enabled_tools`에 이름을 넣으면 표에 나타납니다 (예: `oct config set tools zai`).
+설치/업데이트 대상 CLI는 아니지만 사용량 조회만 지원합니다. `agent_order` 또는 `enabled_tools`에 이름을 넣으면 표에 나타납니다 (예: `oct config set tools zai`). `oct config set tools none`은 모두 끄고 `all`은 모두 켭니다.
 
 - <img src="images/logos/zai.svg" width="18" height="18" alt=""> **Z.ai (GLM Coding Plan)** — `ZAI_API_KEY` / `ZHIPU_API_KEY`, 또는 opencode `zai-coding-plan` 로그인 — (experimental)
 - <img src="images/logos/deepseek.svg" width="18" height="18" alt=""> **DeepSeek** — `DEEPSEEK_API_KEY` — (experimental)
@@ -249,8 +249,8 @@ Settings는 Providers(도구 선택·업데이트), Display(외형·사용량 �
 | `go-install` | `go:` package prefix 또는 `go env GOPATH` bin path | `go install <package>@latest` | explicit package override |
 | `pip` | `pip:` package prefix 또는 `python3 -m site --user-base` bin path | `python3 -m pip install --upgrade <package>` | explicit package override |
 | `cursor-native` | `PATH`의 `cursor-agent`에 `update` subcommand가 있을 때 | `cursor-agent update` | 설치된 Cursor CLI |
-| `cursor-agent` | tool identity (`cursor-agent` / `cursor` / `agent`) | `curl https://cursor.com/install -fsS \| bash` | 설치되지 않은 Cursor CLI |
-| `antigravity-installer` | tool identity (`agy` / `antigravity`, legacy `gemini*`) | `curl -fsSL https://antigravity.google/cli/install.sh \| bash` | Antigravity CLI |
+| `cursor-agent` | tool identity (`cursor-agent` / `cursor` / `agent`) | `curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsS https://cursor.com/install \| bash` | 설치되지 않은 Cursor CLI |
+| `antigravity-installer` | tool identity (`agy` / `antigravity`, legacy `gemini*`) | `curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL https://antigravity.google/cli/install.sh \| bash` | Antigravity CLI |
 
 이 built-in support matrix는 `internal/update/manager_test.go`에서 회귀 테스트로 고정합니다.
 

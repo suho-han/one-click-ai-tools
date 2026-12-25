@@ -10,9 +10,22 @@ All notable changes to this project will be documented in this file. See [standa
 
 * **cli:** commands that take no positional arguments now reject stray ones, and an unknown subcommand under `config set`, `config account`, `config credential`, `alert config`, `alert snooze` or `doctor` is an error instead of help with exit 0. Scripts that passed extra words (for example `oct config menubar-title-mode compact` instead of `oct config set menubar-title-mode compact`) now fail.
 * **menubar:** the stable track resolves the helper only from `OCT_MENUBAR_HELPER_PATH`, the directory of `oct`, absolute `PATH` entries and `~/.local/bin`. Running a source-tree build or the `swift run` fallback needs `OCT_MENUBAR_DEV=1`, and such a build is not registered as a login item; use `oct menubar install-helper` for that.
+* **config:** an empty `enabled_tools` now means no tool instead of every tool. An existing config file with an empty list is changed to `all` once, so nothing you see changes. Use `oct config set tools none` or `all`.
+* **usage:** a provider without data reports `"used": "n/a"` with status `warn` and no `buckets`, instead of `0`. This affects Claude, Codex, OpenCode, Command Code, local Copilot and Cursor, and a timed-out provider now uses its usual name (`claude-code`, `antigravity`). Scripts that read `used` as a number need to handle `n/a`.
+* **usage:** endpoint override variables (`OCT_*_ENDPOINT`, `OCT_CURSOR_USAGE_URL`, `COMMANDCODE_API_URL`) need `OCT_DEV_ENDPOINTS=1` and must be https or a loopback address.
+* **usage:** `--from-snapshot` refuses a snapshot older than one hour. Change the limit with `--snapshot-max-age`; `0` accepts any age.
+* **alert:** `oct alert config show` prints readable text. Use `--json` for a script; its keys are now snake_case.
+* **cli:** `oct update` that needs an answer but has no terminal, and `oct usage` in table form when every provider failed or you pressed Ctrl-C, exit with a non-zero code. `oct usage --json` still exits 0. The `config` and `alert` pickers need a terminal.
 
 ### Features
 
+* **menubar:** a card that needs attention says why and what to do next. When a fetch fails, the last measured usage stays for up to six hours, dimmed and with its time, and reset countdowns run while the popover is open.
+* **menubar:** the popover fits its content, and Refresh, Settings, Restart and Quit stay visible, also while loading.
+* **menubar:** Settings and `oct config list --json` report a schedule that is on but broken.
+* **menubar:** `oct menubar daemon disable --keep-running` unregisters the login item without closing the app.
+* **config:** add `oct config reset --yes` and `oct config set tools none|all`.
+* **cli:** add `oct version`, and turn colors off for `NO_COLOR`, `TERM=dumb` and output that is not a terminal.
+* **release:** `release-package.sh beta` cuts the next beta, and a stable release moves "Unreleased" in this file into its own section.
 * **update:** `oct update` prints whether the release's provenance was verified, skipped or disabled.
 * **schedule:** `oct schedule` reports a registered job whose program is missing or whose last run failed (macOS).
 * **agent-update:** `--dry-run` and `--explain` mark installers that download and execute a remote script.
@@ -23,6 +36,19 @@ All notable changes to this project will be documented in this file. See [standa
 
 ### Bug Fixes
 
+* **menubar:** reopening Settings keeps unsaved edits, results show below the tab instead of at the end of the page, and a provider update keeps its progress and result when the window is closed.
+* **menubar:** turning off launch at login no longer closes the app, and Restart first checks that `oct` starts.
+* **menubar:** the app refreshes after a change of providers or accounts and when it opens with old data, and opening it no longer postpones the next refresh.
+* **menubar:** spending a reset credit has a 90-second limit instead of 20, and an update warns when another copy earlier on `PATH` still runs.
+* **menubar:** the app looks for `oct` only beside itself and in absolute `PATH` entries.
+* **schedule:** the session-refresh setting and the registered job stay in sync, also when either is changed on its own.
+* **config:** values that come from `OCT_*` environment variables are not saved to the config file, and `doctor` and `version` run with an unreadable config.
+* **usage:** expired reset windows are dropped from local estimates, 0% is recorded in the history, unchanged readings are not recorded again within five minutes, and concurrent runs no longer lose history entries.
+* **usage:** the zsh prompt clears after a failed refresh instead of showing old numbers.
+* **usage:** redact more provider messages and plan labels.
+* **update:** version probes and release downloads are bounded, relative `PATH` entries are ignored, and `menubar stop` handles helper paths with spaces and only your own processes.
+* **analytics:** stored feedback archives are capped at 256 MiB in total, and the dashboard answers only to local and `*.ts.net` host names.
+* **privacy:** any truthy `DO_NOT_TRACK` opts out, and the run that first shows the analytics notice sends nothing.
 * **alert:** provider snooze now applies to Claude, Antigravity and Cursor. `alert config set threshold_percent` takes effect; if you set it with an earlier version, run it once more. Reaching 100% sends one more alert, a window reset or a drop of 5 points below the threshold clears the cooldown, Copilot quota alerts, and `alert test` no longer reads or writes the real alert state.
 * **agent-update:** a failed update whose output mentions "latest version" is no longer reported as up to date. `--check` understands versions such as `1.2.3_1` and `codex-cli 0.50.0` and no longer reads an npm error as "latest". `brew update` has a 5-minute limit, and a timeout now ends the wait even when a process the command started keeps its output open.
 * **agent-update:** vendor install scripts are downloaded with https-only curl flags.

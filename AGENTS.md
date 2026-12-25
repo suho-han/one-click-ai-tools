@@ -21,8 +21,8 @@ Use `internal/ui/assets/` for icon/image assets and keep generated artifacts in 
 - `GOTOOLCHAIN=auto go test -cover ./...`: run tests with coverage summary.
 - `bash scripts/install.sh`: install the latest GitHub Release binary locally.
 - `bash scripts/verify-release-integrity.sh`: validate release version/build integrity.
-- `bash scripts/release-package.sh vX.Y.Z`: tag and publish a GitHub Release through CI. Stable versions must be cut from `main`; prereleases (`vX.Y.Z-beta.N`) from `main` or `dev`.
-- `bash scripts/release-package.sh auto`: same, but computes the version from Conventional Commits since the last release tag (see "Automatic version bump" below).
+- `bash scripts/release-package.sh vX.Y.Z`: tag and publish a GitHub Release through CI. Stable versions must be cut from `main`; prereleases (`vX.Y.Z-beta.N`) from `main` or `dev`. A stable release moves the "Unreleased" part of `CHANGELOG.md` into a section for that version, and stops if there is nothing to move.
+- `bash scripts/release-package.sh auto`: same, but computes the version from Conventional Commits since the last release tag (see "Automatic version bump" below). `beta` instead of `auto` cuts the next beta of that version: after `v0.1.13` that is `v0.1.14-beta.1`, then `v0.1.14-beta.2`. Never number a beta after a version that is already released.
 
 Use caution with `go run main.go agent-update`; it can execute real `brew`/`npm` updates on your machine.
 

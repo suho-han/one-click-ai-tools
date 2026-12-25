@@ -27,6 +27,10 @@ Downloads the matching release zip, verifies its SHA256 checksum (and `gh` attes
 # Install a specific version
 curl -fsSL https://raw.githubusercontent.com/suho-han/one-click-ai-tools/main/scripts/install.sh | OCT_VERSION=v0.1.6 sh
 
+# Install a beta/prerelease: it installs beside stable oct as oct-beta, and its
+# menubar helper (OctMenubarApp-beta) runs separately too
+curl -fsSL https://raw.githubusercontent.com/suho-han/one-click-ai-tools/main/scripts/install.sh | OCT_VERSION=v0.1.6-beta.1 sh
+
 # Install somewhere else
 curl -fsSL https://raw.githubusercontent.com/suho-han/one-click-ai-tools/main/scripts/install.sh | OCT_INSTALL_DIR=/usr/local/bin sh
 
@@ -150,7 +154,7 @@ Running `oct alert` with no subcommand opens the arrow/key-based interactive ale
 oct alert
 
 # fine-tune from the CLI
-oct alert config show
+oct alert config show            # --json for scripts
 oct alert config set enabled true
 oct alert config set threshold_percent 85
 oct alert config set quiet 2h
@@ -185,7 +189,7 @@ oct session-refresh --dry-run                                       # manual pro
 
 ### 👀 Standalone usage providers (usage-only, no CLI managed)
 
-These are plan/account services with no installable CLI; `oct usage` reports them only when listed in `agent_order` or `enabled_tools` (e.g. `oct config set tools zai`).
+These are plan/account services with no installable CLI; `oct usage` reports them only when listed in `agent_order` or `enabled_tools` (e.g. `oct config set tools zai`). `oct config set tools none` turns every tool off and `all` turns every tool on.
 
 - <img src="images/logos/zai.svg" width="18" height="18" alt=""> **Z.ai (GLM Coding Plan)** — `ZAI_API_KEY` / `ZHIPU_API_KEY`, or an OpenCode `zai-coding-plan` login — (experimental)
 - <img src="images/logos/deepseek.svg" width="18" height="18" alt=""> **DeepSeek** — `DEEPSEEK_API_KEY` — (experimental)
@@ -239,8 +243,8 @@ Settings has Providers (selection and updates), Display (appearance and usage), 
 | `go-install` | `go:` package prefix / `go env GOPATH` bin path | `go install <package>@latest` | explicit package override |
 | `pip` | `pip:` package prefix / `python3 -m site --user-base` bin path | `python3 -m pip install --upgrade <package>` | explicit package override |
 | `cursor-native` | `cursor-agent` on `PATH` with an `update` subcommand | `cursor-agent update` | Cursor CLI when installed |
-| `cursor-agent` | tool identity (`cursor-agent` / `cursor` / `agent`) | `curl https://cursor.com/install -fsS \| bash` | Cursor CLI when not installed |
-| `antigravity-installer` | tool identity (`agy` / `antigravity`, legacy `gemini*`) | `curl -fsSL https://antigravity.google/cli/install.sh \| bash` | Antigravity CLI |
+| `cursor-agent` | tool identity (`cursor-agent` / `cursor` / `agent`) | `curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsS https://cursor.com/install \| bash` | Cursor CLI when not installed |
+| `antigravity-installer` | tool identity (`agy` / `antigravity`, legacy `gemini*`) | `curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL https://antigravity.google/cli/install.sh \| bash` | Antigravity CLI |
 
 The built-in support matrix is regression-tested in `internal/update/manager_test.go` so manager fallback changes stay explicit.
 

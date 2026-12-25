@@ -6,13 +6,16 @@ cd "$ROOT_DIR"
 
 VERSION_ARG="${1:-}"
 if [[ -z "$VERSION_ARG" ]]; then
-  echo "Usage: bash scripts/release-package.sh vX.Y.Z|auto"
+  echo "Usage: bash scripts/release-package.sh vX.Y.Z|auto|beta"
   exit 1
 fi
 
 if [[ "$VERSION_ARG" == "auto" ]]; then
   VERSION_ARG="$(bash scripts/next-version.sh)"
   echo "Auto-detected version (see scripts/next-version.sh for the bump rule): ${VERSION_ARG}"
+elif [[ "$VERSION_ARG" == "beta" ]]; then
+  VERSION_ARG="$(bash scripts/next-version.sh beta)"
+  echo "Next beta (see scripts/next-version.sh): ${VERSION_ARG}"
 fi
 
 VERSION="${VERSION_ARG#v}"
@@ -38,7 +41,7 @@ if [[ "$BRANCH" != "main" && ! ( "$BRANCH" == "dev" && "$VERSION" == *-* ) ]]; t
   exit 1
 fi
 
-echo "--- Step 1: Updating cmd/root.go version ---"
+echo "--- Step 1: Updating cmd/root.go version and CHANGELOG.md ---"
 python3 - "$VERSION" <<'PY'
 import re
 import sys
@@ -51,6 +54,12 @@ if count != 1:
     raise SystemExit('failed to update cmd/root.go version')
 path.write_text(updated)
 PY
+# Betas leave their notes under "Unreleased" until the stable release.
+if [[ "$VERSION" != *-* ]]; then
+  PREVIOUS_TAG="$(git for-each-ref --sort=-creatordate --format '%(refname:short)' refs/tags \
+    | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)"
+  python3 scripts/cut_changelog.py "$VERSION" "$(date -u +%Y-%m-%d)" "$PREVIOUS_TAG"
+fi
 
 echo
 echo "--- Step 2: Running tests (before committing the release bump) ---"
@@ -74,7 +83,7 @@ echo
 echo "--- Step 4: Committing and tagging ---"
 # Committing and tagging happens only after tests and integrity checks pass;
 # a failing test then leaves no local commit/tag debris to unwind.
-git add cmd/root.go
+git add cmd/root.go CHANGELOG.md
 git commit -m "chore(release): ${VERSION}"
 git tag -a "$RELEASE_TAG" -m "$RELEASE_TAG"
 
