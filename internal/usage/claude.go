@@ -159,9 +159,7 @@ func fetchClaudeUsage(ctx context.Context, client *http.Client) UsageResult {
 	if token == "" {
 		if oauthExpired {
 			if oauthCanRefresh {
-				result.Status = "warn"
-				result.Used = "0"
-				result.Message = "Claude OAuth token expired. Run 'claude auth login' to refresh"
+				result = noData(result, "Claude OAuth token expired. Run 'claude auth login' to refresh")
 				result.SourceDetail = "token_expired=true;can_refresh=true"
 			} else {
 				result.Status = "error"
@@ -171,9 +169,7 @@ func fetchClaudeUsage(ctx context.Context, client *http.Client) UsageResult {
 			}
 		} else {
 			// No token found at all
-			result.Status = "ok"
-			result.Used = "0"
-			result.Message = "No Claude OAuth token found (check ~/.claude/.credentials.json or CLAUDE_API_TOKEN)"
+			result = noData(result, "No Claude OAuth token found (check ~/.claude/.credentials.json or CLAUDE_API_TOKEN)")
 		}
 		if cliResult, ok := fetchClaudeCLIUsage(ctx, result, "oauth token unavailable"); ok {
 			return cliResult
@@ -334,12 +330,13 @@ func fetchClaudeUsage(ctx context.Context, client *http.Client) UsageResult {
 			result.Used = result.Buckets["7d"]
 			result.Message = "Usage fetched from Anthropic OAuth API (7d bucket)"
 		default:
-			result.Used = "0"
-			result.Message = "No utilization reported by API"
+			result = noData(result, "No utilization reported by API")
 		}
 	}
 
-	result.Status = "ok"
+	if result.Used != "n/a" {
+		result.Status = "ok"
+	}
 	result.Source = "oauth"
 	cache.save(result, now)
 	if result.ResetCredits == nil {
@@ -550,6 +547,12 @@ func fetchClaudeCachedUsage(base UsageResult, home string, reason string) (Usage
 		return base, false
 	}
 
+	fetchedAt := time.UnixMilli(cached.CachedUsageUtilization.FetchedAtMs)
+	now := time.Now()
+	if cached.CachedUsageUtilization.FetchedAtMs > 0 && now.Sub(fetchedAt) > claudeUsageCacheMaxAge {
+		return base, false
+	}
+
 	result := base
 	result.Status = "ok"
 	result.Source = "cache"
@@ -580,6 +583,8 @@ func fetchClaudeCachedUsage(base UsageResult, home string, reason string) (Usage
 			result.BucketResets[key] = scoped.ResetsAt
 		}
 	}
+
+	dropExpiredWindows(result.Buckets, result.BucketResets, now)
 
 	if result.Buckets["5h"] != "" {
 		result.Used = result.Buckets["5h"]

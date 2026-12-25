@@ -286,7 +286,7 @@ func fetchKimiUsageForHome(ctx context.Context, home string, provider string) Us
 		return result
 	}
 
-	endpoint := os.Getenv("OCT_KIMI_USAGE_ENDPOINT")
+	endpoint := endpointOverride("OCT_KIMI_USAGE_ENDPOINT")
 	if endpoint == "" {
 		endpoint = kimiUsageEndpoint
 	}

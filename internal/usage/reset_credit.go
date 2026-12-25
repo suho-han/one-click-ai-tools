@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"strings"
 	"time"
 
@@ -49,7 +48,7 @@ type CodexConsumeResult struct {
 // its "/usage" suffix — which also lets one httptest server host every codex
 // endpoint in tests.
 func codexWhamEndpoint(path string) string {
-	base := strings.TrimSpace(os.Getenv("OCT_CODEX_USAGE_ENDPOINT"))
+	base := endpointOverride("OCT_CODEX_USAGE_ENDPOINT")
 	if base == "" {
 		return "https://chatgpt.com/backend-api/wham" + path
 	}

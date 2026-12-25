@@ -230,6 +230,10 @@ Legacy aliases 'gemini' and 'gemini-cli' still map to 'agy' for compatibility.`,
 				if err != nil {
 					return fmt.Errorf("load snapshot (run 'oct monitor' to produce one): %w", err)
 				}
+				maxAge, _ := cmd.Flags().GetDuration("snapshot-max-age")
+				if age, ok := snapshot.Age(time.Now()); maxAge > 0 && (!ok || age > maxAge) {
+					return fmt.Errorf("the usage snapshot (captured %q) is older than %s; keep 'oct monitor' running, or pass --snapshot-max-age 0 to use it anyway", snapshot.CapturedAt, maxAge)
+				}
 				results = snapshot.Results
 			} else {
 				results, err = usageFetcher(cmd.Context())
@@ -357,6 +361,7 @@ func init() {
 	usageCmd.Flags().Duration("interval", 60*time.Second, "Periodic refresh interval for --watch (0 disables periodic refresh)")
 	usageCmd.Flags().String("format", "", "Structured output mode: json, compact, waybar, polybar, or swiftbar (overrides --json/--compact; statusline formats show remaining usage and hide providers without data)")
 	usageCmd.Flags().Bool("from-snapshot", false, "Render from the last 'oct monitor' snapshot instead of fetching live (requires --format)")
+	usageCmd.Flags().Duration("snapshot-max-age", time.Hour, "Oldest snapshot --from-snapshot accepts (0 accepts any)")
 	usageCmd.Flags().Bool("no-history", false, "Do not record this run in ~/.oct/state/usage-history.jsonl (also OCT_USAGE_HISTORY=0)")
 	usageCmd.Flags().Bool("no-trend", false, "Omit the ETA column and the JSON 'history' field")
 	usageCmd.Flags().String("snapshot-path", "", "Snapshot file for --from-snapshot (default ~/.oct/state/usage-latest.json)")

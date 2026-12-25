@@ -126,7 +126,8 @@ snippet for manual installs.
 
 `--from-snapshot` reads `~/.oct/state/usage-latest.json` (written every
 `oct monitor` cycle), so a statusbar can re-run oct on a short poll interval
-without triggering a full provider fan-out. waybar/polybar/swiftbar and
+without triggering a full provider fan-out. It refuses a snapshot older than one
+hour; change that with `--snapshot-max-age` (`0` accepts any). waybar/polybar/swiftbar and
 `--compact` all show remaining quota.
 
 Statusline formats hide providers with no usable value (unconfigured, no data

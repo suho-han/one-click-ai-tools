@@ -144,7 +144,7 @@ func qwenPlanLabel(authType string) string {
 func collectQwenUsage(qwenHome string, now time.Time) (int, string, bool) {
 	today := now.Format("2006-01-02")
 	count := 0
-	plan := ""
+	plan, planDate := "", ""
 	anyRecord := false
 
 	cache := qwenScanCache{}
@@ -191,10 +191,11 @@ func collectQwenUsage(qwenHome string, now time.Time) (int, string, bool) {
 					return
 				}
 				entry.Any = true
-				if entry.Plan == "" {
-					entry.Plan = qwenPlanLabel(rec.AuthType)
+				date := qwenRecordDate(rec)
+				if label := qwenPlanLabel(rec.AuthType); label != "" && date >= entry.PlanDate {
+					entry.Plan, entry.PlanDate = label, date
 				}
-				if date := qwenRecordDate(rec); date != "" {
+				if date != "" {
 					if entry.Dates == nil {
 						entry.Dates = map[string]int{}
 					}
@@ -210,8 +211,8 @@ func collectQwenUsage(qwenHome string, now time.Time) (int, string, bool) {
 
 		next.Files[path] = entry
 		anyRecord = anyRecord || entry.Any
-		if plan == "" && entry.Plan != "" {
-			plan = entry.Plan
+		if entry.Plan != "" && (plan == "" || entry.PlanDate > planDate) {
+			plan, planDate = entry.Plan, entry.PlanDate
 		}
 		count += entry.Dates[today]
 		return nil

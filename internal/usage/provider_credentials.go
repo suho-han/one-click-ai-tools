@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/spf13/viper"
+	"github.com/suho-han/one-click-ai-tools/internal/feedback"
 )
 
 // TokenProvider describes the providers whose credentials oct can register.
@@ -106,6 +107,14 @@ func maskProviderCredentials(list []Provider) []Provider {
 	for i := range list {
 		name, fetch, fetchForAccount := list[i].Name, list[i].Fetch, list[i].FetchForAccount
 		if !token[name] {
+			// These sign in through a CLI, so the exact secret is unknown here:
+			// redact by shape instead.
+			list[i].Fetch = redactedFetch(fetch)
+			if fetchForAccount != nil {
+				list[i].FetchForAccount = func(ctx context.Context, account Account) UsageResult {
+					return redactResult(fetchForAccount(ctx, account))
+				}
+			}
 			continue
 		}
 		list[i].Fetch = func(ctx context.Context) UsageResult {
@@ -124,6 +133,19 @@ func maskProviderCredentials(list []Provider) []Provider {
 		}
 	}
 	return list
+}
+
+func redactedFetch(fetch func(context.Context) UsageResult) func(context.Context) UsageResult {
+	return func(ctx context.Context) UsageResult { return redactResult(fetch(ctx)) }
+}
+
+var secretRedactor = feedback.NewRedactor("")
+
+func redactResult(result UsageResult) UsageResult {
+	result.Message = secretRedactor.Redact(result.Message)
+	result.SourceDetail = secretRedactor.Redact(result.SourceDetail)
+	result.Plan = secretRedactor.Redact(result.Plan)
+	return result
 }
 
 // accountTokenCredential mirrors the key resolution of an account row's fetcher.
@@ -148,6 +170,7 @@ func fetchMasked(ctx context.Context, fetch func(context.Context) UsageResult, c
 		for _, value := range []string{key, strings.TrimSpace(key)} {
 			result.Message = redactCredentialMessage(result.Message, value)
 			result.SourceDetail = redactCredentialMessage(result.SourceDetail, value)
+			result.Plan = redactCredentialMessage(result.Plan, value)
 		}
 	}
 	return result

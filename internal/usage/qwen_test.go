@@ -63,8 +63,8 @@ func TestFetchQwenUsageCountsToday(t *testing.T) {
 	if !strings.Contains(result.Message, "4/100 requests today") {
 		t.Errorf("message = %q, want the raw count preserved", result.Message)
 	}
-	if result.Plan != "OAuth" {
-		t.Errorf("plan = %q, want OAuth (first record's auth type)", result.Plan)
+	if result.Plan != "API Key" {
+		t.Errorf("plan = %q, want API Key (newest record's auth type)", result.Plan)
 	}
 }
 

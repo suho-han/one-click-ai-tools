@@ -55,6 +55,8 @@ func (m *memoryScheduler) Describe(task schedule.Task) (schedule.CurrentSchedule
 // `oct menubar` replaces a running instance (EOF on stdin means yes), so the
 // process lookup is stubbed out to keep the developer's own menubar alive.
 func TestMain(m *testing.M) {
+	// Tests point the endpoint overrides at local servers.
+	os.Setenv("OCT_DEV_ENDPOINTS", "1")
 	findMenubarInstancePIDsCmd = func() []int { return nil }
 	stopMenubarInstancesCmd = func() (menubarStopResult, error) {
 		return menubarStopResult{}, errors.New("tests must not stop real menubar instances")

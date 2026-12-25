@@ -33,14 +33,15 @@ func UsageSeverity(r UsageResult) string {
 	case "warn":
 		return "WARN"
 	}
-	if !strings.EqualFold(r.Unit, "percent") {
-		return "UNKNOWN"
-	}
 	maxV := -1.0
-	if v, ok := parseSeverityPercent(r.Used); ok {
+	buckets := r.Buckets
+	if !strings.EqualFold(r.Unit, "percent") {
+		// A count unit still carries a used percentage in "quota" (Copilot).
+		buckets = map[string]string{"quota": r.Buckets["quota"]}
+	} else if v, ok := parseSeverityPercent(r.Used); ok {
 		maxV = v
 	}
-	for _, raw := range r.Buckets {
+	for _, raw := range buckets {
 		if v, ok := parseSeverityPercent(raw); ok && v > maxV {
 			maxV = v
 		}

@@ -207,7 +207,7 @@ func FetchZaiUsage(ctx context.Context) UsageResult {
 	}
 	result.SourceDetail = fmt.Sprintf("auth_source=%s", source)
 
-	endpoint := os.Getenv("OCT_ZAI_USAGE_ENDPOINT")
+	endpoint := endpointOverride("OCT_ZAI_USAGE_ENDPOINT")
 	if endpoint == "" {
 		endpoint = base + zaiUsagePath
 	}

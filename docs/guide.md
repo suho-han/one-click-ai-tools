@@ -116,7 +116,8 @@ oct usage --format waybar --from-snapshot   # 라이브 fetch 대신 마지막 o
 
 `--from-snapshot`은 `~/.oct/state/usage-latest.json`(`oct monitor`가 매 사이클
 기록)을 읽으므로, 상태바가 짧은 폴링 간격으로 재실행해도 프로바이더 전체
-fan-out이 발생하지 않습니다. waybar/polybar/swiftbar와 `--compact`는 모두
+fan-out이 발생하지 않습니다. 한 시간이 넘은 스냅샷은 거부하며
+`--snapshot-max-age`로 바꿀 수 있습니다(`0`은 제한 없음). waybar/polybar/swiftbar와 `--compact`는 모두
 remaining 기준으로 표시합니다.
 
 설정 파일을 직접 쓰지 않고 스니펫/플러그인을 생성할 수도 있습니다:

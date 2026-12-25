@@ -40,8 +40,7 @@ func FetchCopilotLocalUsage(ctx context.Context) UsageResult {
 		return result
 	}
 	if !found {
-		result.Message = "No local session logs found in ~/.copilot"
-		return result
+		return noData(result, "No data: No local session logs found in ~/.copilot")
 	}
 	result.Used = fmt.Sprintf("%d", totalMsgs)
 	if totalTokens > 0 {
@@ -392,7 +391,7 @@ func (s copilotQuotaSnapshot) remainingPercent() float64 {
 }
 
 func copilotUserEndpoint() string {
-	if endpoint := strings.TrimSpace(os.Getenv("OCT_COPILOT_USER_ENDPOINT")); endpoint != "" {
+	if endpoint := endpointOverride("OCT_COPILOT_USER_ENDPOINT"); endpoint != "" {
 		return endpoint
 	}
 	return "https://api.github.com/copilot_internal/user"

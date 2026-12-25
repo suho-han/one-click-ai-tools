@@ -215,7 +215,7 @@ func GetUsage(ctx context.Context) ([]UsageResult, error) {
 	for i, job := range jobs {
 		i, job := i, job // Capture for goroutine
 		g.Go(func() error {
-			results[i] = fetchWithDeadline(gctx, job.label, job.fetch)
+			results[i] = fetchWithDeadline(gctx, resultProviderName(job.label), job.fetch)
 			return nil
 		})
 	}
@@ -391,6 +391,18 @@ func providerRequested(p Provider, requested map[string]bool) bool {
 	return false
 }
 
+// resultProviderName is the name a provider's own results carry, so a timeout
+// row belongs to the same provider as the row it stands in for.
+func resultProviderName(label string) string {
+	switch label {
+	case "agy":
+		return "antigravity"
+	case "claude":
+		return "claude-code"
+	}
+	return label
+}
+
 // fetchWithDeadline guarantees a result even when a fetcher ignores ctx and
 // hangs (e.g. a stuck helper process): the abandoned goroutine eventually
 // exits on its own internal timeouts while the caller gets a timeout entry.
@@ -405,6 +417,7 @@ func fetchWithDeadline(ctx context.Context, provider string, fetcher func(contex
 	case <-ctx.Done():
 		return UsageResult{
 			Provider: provider,
+			Used:     "n/a",
 			Status:   "error",
 			Message:  fmt.Sprintf("fetch timed out: %v", ctx.Err()),
 			Source:   "oct",

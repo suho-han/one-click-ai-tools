@@ -263,7 +263,7 @@ _oct_prompt_refresh() {
   # A lock left by a killed refresh is cleared after one minute.
   [[ -d $_oct_prompt_lock ]] && find "$_oct_prompt_lock" -type d -mmin +1 -exec rmdir {} \; 2>/dev/null
   if mkdir "$_oct_prompt_lock" 2>/dev/null; then
-    ( %s usage --format compact --from-snapshot 2>/dev/null >| "${_oct_prompt_cache}.tmp" && mv -f "${_oct_prompt_cache}.tmp" "$_oct_prompt_cache"; rmdir "$_oct_prompt_lock" ) &!
+    ( %s usage --format compact --from-snapshot 2>/dev/null >| "${_oct_prompt_cache}.tmp"; mv -f "${_oct_prompt_cache}.tmp" "$_oct_prompt_cache"; rmdir "$_oct_prompt_lock" ) &!
   fi
 }
 
