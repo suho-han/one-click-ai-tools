@@ -9,7 +9,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -34,8 +33,9 @@ func writeConfig() error {
 
 	// Spell out what an empty list meant before the version changes its meaning.
 	if viper.GetInt("config_version") < update.ConfigVersion {
-		if viper.IsSet("enabled_tools") {
-			viper.Set("enabled_tools", update.ConfiguredTools())
+		saved := withoutEnv(viper.GetViper())
+		if saved.IsSet("enabled_tools") && len(splitConfigEntries(saved.GetStringSlice("enabled_tools"))) == 0 {
+			viper.Set("enabled_tools", []string{update.AllTools})
 		}
 		viper.Set("config_version", update.ConfigVersion)
 	}
@@ -53,31 +53,32 @@ func setEnabledTools(tools []string) {
 // so the temp file is created owner-only instead of relying on a post-write
 // chmod, and the rename keeps a crash from leaving a truncated config.yaml.
 func writeViperConfigAtomic(configPath string) error {
-	return writeViperConfigAtomicFrom(configPath, withoutEnvValues(viper.GetViper(), configPath))
+	return writeViperConfigAtomicFrom(configPath, settingsToSave(viper.GetViper(), configPath))
 }
 
-// withoutEnvValues returns the settings to save when some of them come from
-// OCT_* variables. Those hold for this run only, so the file keeps its own
-// value, or none.
-func withoutEnvValues(settings *viper.Viper, configPath string) *viper.Viper {
-	fromEnv := func(key string) bool {
-		value := os.Getenv("OCT_" + strings.ToUpper(strings.ReplaceAll(key, ".", "_")))
-		return value != "" && fmt.Sprint(settings.Get(key)) == value
-	}
-	keys := settings.AllKeys()
-	if !slices.ContainsFunc(keys, fromEnv) {
-		return settings
-	}
-	saved := viper.New()
-	saved.SetConfigFile(configPath)
-	_ = saved.ReadInConfig() // a missing file has no values to keep
+// withoutEnv returns a read-only view of settings that ignores OCT_* variables.
+func withoutEnv(settings *viper.Viper) *viper.Viper {
+	view := *settings
+	view.SetEnvPrefix("=") // no variable name can contain "="
+	return &view
+}
+
+// settingsToSave leaves out values that come from OCT_* variables. Those hold
+// for this run only, so the file keeps its own value, or none. A value set by
+// the command itself is saved even when a variable has the same one.
+func settingsToSave(settings *viper.Viper, configPath string) *viper.Viper {
+	file := viper.New()
+	file.SetConfigFile(configPath)
+	_ = file.ReadInConfig() // a missing file has no values to keep
+	saved := withoutEnv(settings)
 	out := viper.New()
-	for _, key := range keys {
-		if !fromEnv(key) {
-			out.Set(key, settings.Get(key))
-		} else if saved.IsSet(key) {
-			out.Set(key, saved.Get(key))
+	for _, key := range settings.AllKeys() {
+		value := saved.Get(key)
+		fromEnv := fmt.Sprint(settings.Get(key)) != fmt.Sprint(value)
+		if fromEnv && !file.IsSet(key) {
+			continue
 		}
+		out.Set(key, value)
 	}
 	return out
 }

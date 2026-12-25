@@ -102,7 +102,8 @@ func TestRemovingAccountClearsLegacyEntry(t *testing.T) {
 }
 
 func TestConfigWriteDoesNotSaveEnvironmentValues(t *testing.T) {
-	path := alertConfigFile(t, "menubar_title_mode: compact\n")
+	path := alertConfigFile(t, "menubar_title_mode: compact\nusage_alert_thresholds:\n  7d: 71\n")
+	t.Setenv("OCT_USAGE_ALERT_THRESHOLDS_7D", "99")
 	t.Setenv("OCT_TELEMETRY_ENABLED", "false")
 	t.Setenv("OCT_MENUBAR_TITLE_MODE", "oct")
 	alertRun(t, path, "alert", "config", "set", "cooldown_minutes", "30")
@@ -111,7 +112,33 @@ func TestConfigWriteDoesNotSaveEnvironmentValues(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := string(data)
-	if strings.Contains(got, "telemetry_enabled") || !strings.Contains(got, "menubar_title_mode: compact") || !strings.Contains(got, "usage_alert_cooldown_minutes: 30") {
+	if strings.Contains(got, "telemetry_enabled") || !strings.Contains(got, "menubar_title_mode: compact") || !strings.Contains(got, "7d: 71") || !strings.Contains(got, "usage_alert_cooldown_minutes: 30") {
+		t.Fatalf("saved config:\n%s", got)
+	}
+}
+
+func TestConfigWriteSavesExplicitValueMatchingEnvironment(t *testing.T) {
+	path := alertConfigFile(t, "telemetry_enabled: true\n")
+	t.Setenv("OCT_TELEMETRY_ENABLED", "false")
+	alertRun(t, path, "config", "set", "telemetry-enabled", "false")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "telemetry_enabled: false") {
+		t.Fatalf("saved config:\n%s", data)
+	}
+}
+
+func TestConfigMigrationIgnoresEnvironmentTools(t *testing.T) {
+	path := alertConfigFile(t, "enabled_tools: []\n")
+	t.Setenv("OCT_ENABLED_TOOLS", "claude")
+	alertRun(t, path, "alert", "config", "set", "cooldown_minutes", "30")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(data); strings.Contains(got, "claude") || !strings.Contains(got, "- all") {
 		t.Fatalf("saved config:\n%s", got)
 	}
 }
