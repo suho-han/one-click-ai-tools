@@ -54,7 +54,7 @@ oct agent-update                      # 업데이트 실행
 
 - [설치 옵션, 지원 도구, 알림과 예약 명령어](guide.md)
 - [Codex 계정 추가·재연결, SSH 로그인, API 키 관리](accounts.md)
-- [macOS 메뉴바 설정](menubar-settings.md) · [사용량 JSON 형식](usage-json-schema.md)
+- [macOS 메뉴바 설정](menubar-settings.ko.md) · [사용량 JSON 형식](usage-json-schema.ko.md)
 
 배포판은 기본적으로 가명 처리된 사용 통계를 수집합니다. `oct config set telemetry-enabled false`로 끌 수 있습니다. [수집 항목과 피드백 보관 기간](privacy.md)
 

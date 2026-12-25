@@ -1,5 +1,7 @@
 # `oct usage --json` — Output Contract
 
+[한국어](usage-json-schema.ko.md)
+
 This document is the stable contract for the JSON emitted by `oct usage --json`.
 It exists because scriptability is a stated differentiator: tools that parse
 this output (CI checks, status bars, cron jobs) should be able to upgrade `oct`
@@ -135,6 +137,6 @@ are evaluated inside the watch loop at most every 5 minutes unless
 
 ## Related docs
 
-- [usage.md](usage.md): command reference for `oct usage` (flags, env vars, mock endpoints for testing)
-- [roadmap_2026-09-12.md](roadmap_2026-09-12.md): this doc closes the P1 item "Document `usage --json` schema as a stable contract"
-- source of truth: `PrintJSON` in `internal/usage/usage.go` — when changing the payload shape, update that function and this document together
+- [usage.md](../context/usage.md): command reference for `oct usage` (flags, env vars, mock endpoints for testing)
+- [roadmap_2026-09-12.md](../context/roadmap_2026-09-12.md): this doc closes the P1 item "Document `usage --json` schema as a stable contract"
+- source of truth: `PrintJSON` in `internal/usage/usage.go` — when changing the payload shape, update that function and this document (both languages) together

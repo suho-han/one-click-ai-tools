@@ -1,5 +1,7 @@
 # Menubar Settings
 
+[한국어](menubar-settings.ko.md)
+
 Detailed behavior of the macOS menubar helper's Settings window. The README
 covers the overview; this page keeps the per-tab details.
 

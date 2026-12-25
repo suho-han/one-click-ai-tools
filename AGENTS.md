@@ -46,6 +46,10 @@ Primary framework is Go’s built-in `testing` package.
 
 Run `go test ./...` before committing code changes. For documentation-only changes, verify the diff, referenced paths, and command descriptions; builds, installations, package updates, and releases are not documentation checks.
 
+## Documentation Languages
+
+User-facing docs (the README and the pages it links to) are kept in English and Korean. Change both in the same commit. The pairs are `README.md` + `docs/README.ko.md`, `docs/{guide,accounts,privacy}.en.md` + the same name without `.en`, and `docs/{menubar-settings,usage-json-schema}.md` + `.ko.md`. Maintainer notes (`AGENTS.md`, `context/`, `docs/plans/`, `docs/release-checklist.md`) need one language only.
+
 ## Commit & Pull Request Guidelines
 
 History follows Conventional Commits (examples: `feat(ui): ...`, `fix: ...`, `docs: ...`, `chore(release): ...`).
