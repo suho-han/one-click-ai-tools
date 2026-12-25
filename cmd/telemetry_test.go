@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/spf13/cobra"
 	"github.com/suho-han/one-click-ai-tools/internal/telemetry"
 )
 
@@ -182,6 +183,17 @@ func TestBackgroundVersionCheckIsExcludedButUpdateRemainsObservable(t *testing.T
 	}
 	if !commandEligible(agentUpdateCmd) {
 		t.Fatal("explicit agent update should remain observable")
+	}
+}
+
+func TestMenubarScheduledCommandsAreExcludedFromTelemetry(t *testing.T) {
+	for _, cmd := range []*cobra.Command{usageCmd, menubarDaemonCmd, updateCmd} {
+		if !menubarTelemetryExcluded(cmd) {
+			t.Errorf("%s should be excluded from menubar telemetry", cmd.CommandPath())
+		}
+	}
+	if menubarTelemetryExcluded(agentUpdateCmd) {
+		t.Error("explicit agent-update should remain observable")
 	}
 }
 

@@ -124,6 +124,39 @@ final class ConfigurationStoreTests: XCTestCase {
         ])
     }
 
+    func testReloadSkipsSubprocessWhenConfigFileUnchanged() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("oct-config-stamp-\(UUID())")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let configFile = directory.appendingPathComponent("config.yaml")
+        try "enabled_tools: [codex]\n".write(to: configFile, atomically: true, encoding: .utf8)
+        let invocations = directory.appendingPathComponent("invocations")
+        let cli = directory.appendingPathComponent("oct")
+        let payload = #"{"config_file":"\#(configFile.path)","session_refresh_enabled":false,"session_refresh_interval":"daily","session_refresh_hour":9,"tools":[]}"#
+        let script = """
+        #!/bin/sh
+        printf 'x\\n' >> '\(invocations.path)'
+        printf '%s\\n' '\(payload)'
+        """
+        try script.write(to: cli, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: cli.path)
+        let store = ConfigurationStore(service: OctCLIService(executableURL: cli, processTimeout: 5))
+
+        func invocationCount() -> Int {
+            guard let data = try? String(contentsOf: invocations, encoding: .utf8) else { return 0 }
+            return data.split(separator: "\n").count
+        }
+
+        await store.reload()
+        XCTAssertEqual(invocationCount(), 1)
+        await store.reload()
+        XCTAssertEqual(invocationCount(), 1, "unchanged config file must skip the CLI subprocess")
+
+        try "enabled_tools: [codex, claude]\n".write(to: configFile, atomically: true, encoding: .utf8)
+        await store.reload()
+        XCTAssertEqual(invocationCount(), 2, "changed config file must trigger a reload")
+    }
+
     func testLoadedFeedbackDisappearsAfterFiveSeconds() async throws {
         let cli = try makeConfigurationCLI()
         defer { try? FileManager.default.removeItem(at: cli.deletingLastPathComponent()) }

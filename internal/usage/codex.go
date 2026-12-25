@@ -112,61 +112,14 @@ func FetchCodexUsageForHome(ctx context.Context, home string, provider string) U
 	// log is the last entry.
 	latestLog := logFiles[len(logFiles)-1]
 
-	file, err := os.Open(latestLog)
-	if err != nil {
-		result.Message = fmt.Sprintf("Failed to open latest log: %v", err)
+	// The persisted scan cache resumes at the previous offset, so an
+	// unchanged log is not reopened and a grown log only parses appended
+	// token_count events.
+	lastWeeklyPercent, lastPrimaryPercent, scanErr := scanCodexLatestLog(latestLog)
+	if scanErr != nil && lastWeeklyPercent == "" && lastPrimaryPercent == "" {
+		result.Message = fmt.Sprintf("Failed to scan latest log: %v", scanErr)
 		return result
 	}
-	defer file.Close()
-
-	var lastWeeklyPercent, lastPrimaryPercent string
-	scanner := bufio.NewScanner(file)
-	// Codex rollout lines embed full conversation payloads and can far exceed
-	// the default 64KB scanner token, which would silently truncate the scan.
-	scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
-	for scanner.Scan() {
-		var line struct {
-			Type    string `json:"type"`
-			Payload struct {
-				Type string `json:"type"`
-				Info struct {
-					TotalTokenUsage struct {
-						InputTokens int `json:"input_tokens"`
-					} `json:"total_token_usage"`
-				} `json:"info"`
-				RateLimits struct {
-					Primary struct {
-						UsedPercent   float64 `json:"used_percent"`
-						WindowMinutes int     `json:"window_minutes"`
-					} `json:"primary"`
-					Secondary struct {
-						UsedPercent   float64 `json:"used_percent"`
-						WindowMinutes int     `json:"window_minutes"`
-					} `json:"secondary"`
-				} `json:"rate_limits"`
-			} `json:"payload"`
-		}
-
-		if err := json.Unmarshal(scanner.Bytes(), &line); err == nil {
-			if line.Type == "event_msg" && line.Payload.Type == "token_count" {
-				if line.Payload.RateLimits.Secondary.UsedPercent > 0 && line.Payload.RateLimits.Secondary.WindowMinutes >= 10080 {
-					lastWeeklyPercent = fmt.Sprintf("%.1f", line.Payload.RateLimits.Secondary.UsedPercent)
-				}
-				// Older logs omit window_minutes on primary; only trust an
-				// explicit window there. Sub-weekly maps to 5h; weekly and
-				// longer fills 7d when the secondary did not already supply it.
-				if p := line.Payload.RateLimits.Primary; p.UsedPercent > 0 && p.WindowMinutes > 0 {
-					if p.WindowMinutes < 10080 {
-						lastPrimaryPercent = fmt.Sprintf("%.1f", p.UsedPercent)
-					} else if lastWeeklyPercent == "" {
-						lastWeeklyPercent = fmt.Sprintf("%.1f", p.UsedPercent)
-					}
-				}
-			}
-		}
-	}
-
-	scanErr := scanner.Err()
 
 	if lastWeeklyPercent == "" && lastPrimaryPercent == "" {
 		result.Status = "ok"
@@ -479,13 +432,17 @@ func codexBucketSourceDetail(buckets map[string]string) string {
 }
 
 func collectCodexLogFiles(sessionDir string) ([]string, error) {
-	var logFiles []string
+	type logFile struct {
+		path    string
+		modTime time.Time
+	}
+	var files []logFile
 	err := filepath.Walk(sessionDir, func(path string, info os.FileInfo, err error) error {
 		if err != nil || info == nil {
 			return nil
 		}
 		if !info.IsDir() && strings.HasSuffix(strings.ToLower(info.Name()), ".jsonl") {
-			logFiles = append(logFiles, path)
+			files = append(files, logFile{path: path, modTime: info.ModTime()})
 		}
 		return nil
 	})
@@ -496,19 +453,16 @@ func collectCodexLogFiles(sessionDir string) ([]string, error) {
 	// order only held because the rollout-<timestamp> convention embedded
 	// the time in the name. Paths break ties so same-tick writes stay
 	// deterministic.
-	times := make(map[string]time.Time, len(logFiles))
-	for _, path := range logFiles {
-		if info, err := os.Stat(path); err == nil {
-			times[path] = info.ModTime()
+	sort.Slice(files, func(i, j int) bool {
+		if !files[i].modTime.Equal(files[j].modTime) {
+			return files[i].modTime.Before(files[j].modTime)
 		}
-	}
-	sort.Slice(logFiles, func(i, j int) bool {
-		ti, tj := times[logFiles[i]], times[logFiles[j]]
-		if !ti.Equal(tj) {
-			return ti.Before(tj)
-		}
-		return logFiles[i] < logFiles[j]
+		return files[i].path < files[j].path
 	})
+	logFiles := make([]string, len(files))
+	for i, file := range files {
+		logFiles[i] = file.path
+	}
 	return logFiles, nil
 }
 
