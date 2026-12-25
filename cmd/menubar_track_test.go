@@ -117,7 +117,7 @@ func TestMenubarHelperCandidatesStableTrackKeepSourceTreePaths(t *testing.T) {
 
 	home := t.TempDir()
 	workDir := filepath.Join(home, "repo", "sub")
-	candidates := menubarHelperCandidates(map[string]string{"HOME": home}, filepath.Join(home, "repo", "oct"), workDir)
+	candidates := menubarHelperCandidates(map[string]string{"HOME": home, "OCT_MENUBAR_DEV": "1"}, filepath.Join(home, "repo", "oct"), workDir)
 	if !candidateListContains(candidates, filepath.Join(home, "repo", "macos", "OctMenubar", ".build", "debug", stableHelperName)) {
 		t.Fatalf("stable candidates missing the source-tree build path:\n%s", strings.Join(candidates, "\n"))
 	}

@@ -62,12 +62,16 @@ func collectReleaseDoctorReport(ctx context.Context) releaseDoctorReport {
 	if err != nil && report.GitError == "" {
 		report.GitError = fmt.Sprintf("git branch failed: %v", err)
 	}
-	report.Branch = branch
+	if err == nil {
+		report.Branch = branch
+	}
 	remote, err := runDoctorCommand(ctx, "git", "remote", "get-url", "origin")
 	if err != nil && report.GitError == "" {
 		report.GitError = fmt.Sprintf("git remote failed: %v", err)
 	}
-	report.Remote = remote
+	if err == nil {
+		report.Remote = remote
+	}
 
 	latest, err := releaseDoctorLatestRelease(ctx, selfUpdateRepo)
 	if err != nil {

@@ -16,15 +16,40 @@ import (
 	"github.com/suho-han/one-click-ai-tools/internal/runlog"
 	"github.com/suho-han/one-click-ai-tools/internal/schedule"
 	"github.com/suho-han/one-click-ai-tools/internal/telemetry"
+	"github.com/suho-han/one-click-ai-tools/internal/update"
 )
 
 var cfgFile string
+
+// configLoadErr is set when the config file exists but cannot be read.
+var configLoadErr error
+
+// runsWithoutConfig lists the commands that still help when the config file is
+// broken: the doctor commands and version.
+func runsWithoutConfig(cmd *cobra.Command) bool {
+	for c := cmd; c != nil; c = c.Parent() {
+		if c == doctorCmd || c == versionCmd {
+			return true
+		}
+	}
+	return false
+}
+
+var versionCmd = &cobra.Command{
+	Use:     "version",
+	GroupID: "help",
+	Short:   "🔖 Print the oct version",
+	Args:    cobra.NoArgs,
+	Run: func(cmd *cobra.Command, args []string) {
+		fmt.Fprintf(cmd.OutOrStdout(), "oct version %s\n", rootCmd.Version)
+	},
+}
 
 var rootCmd = &cobra.Command{
 	Use:     "oct",
 	Short:   "One binary that organizes your AI coding CLIs",
 	Long:    `One binary that organizes your AI coding CLIs — update them all, watch every quota plan, schedule the maintenance.`,
-	Version: "0.1.12-beta.3",
+	Version: "0.1.13",
 	CompletionOptions: cobra.CompletionOptions{
 		DisableDefaultCmd: true,
 	},
@@ -37,6 +62,7 @@ var rootCmd = &cobra.Command{
 // runCLI runs the root command with explicit streams and returns the process
 // exit code, keeping error output on the same stderr the caller can observe.
 func runCLI(args []string, stdout, stderr io.Writer) int {
+	installArgsValidation()
 	rootCmd.SetOut(stdout)
 	rootCmd.SetErr(stderr)
 	rootCmd.SetArgs(args)
@@ -82,7 +108,18 @@ func Execute() {
 }
 
 func init() {
-	rootCmd.PersistentPreRun = beginCommandTelemetry
+	rootCmd.PersistentPreRun = func(cmd *cobra.Command, args []string) {
+		if configLoadErr != nil {
+			// The unreadable file may hold the analytics opt-out, so a
+			// diagnostic run sends nothing.
+			fmt.Fprintf(cmd.ErrOrStderr(), "%v\n", configLoadErr)
+			if !runsWithoutConfig(cmd) {
+				os.Exit(1)
+			}
+			return
+		}
+		beginCommandTelemetry(cmd, args)
+	}
 }
 
 func init() {
@@ -97,6 +134,7 @@ func init() {
 		&cobra.Group{ID: "help", Title: "🧭 Help & Shell"},
 	)
 	rootCmd.SetHelpCommand(newRootHelpCommand())
+	rootCmd.AddCommand(versionCmd)
 	rootCmd.SetUsageTemplate(rootUsageTemplate)
 
 	rootCmd.PersistentFlags().StringVar(&cfgFile, "config", "", "config file (default is $HOME/.oct/config.yaml)")
@@ -199,7 +237,7 @@ Simply type oct help [path to command] for full details.`,
 }
 
 func reorderRootCommands() {
-	preferred := []string{"usage", "monitor", "menubar", "config", "alert", "schedule", "update", "agent-update", "session-refresh", "doctor", "release-doctor", "completion", "feedback", "help"}
+	preferred := []string{"usage", "monitor", "menubar", "config", "alert", "schedule", "update", "agent-update", "session-refresh", "doctor", "release-doctor", "completion", "statusline", "feedback", "version", "help"}
 	current := rootCmd.Commands()
 	if len(current) == 0 {
 		return
@@ -229,7 +267,26 @@ func reorderRootCommands() {
 	}
 }
 
+// dropStaleAlertDefault handles configs from before threshold_percent applied
+// on its own: they kept the built-in default next to the user's own value, and
+// that leftover would win.
+func dropStaleAlertDefault() {
+	if viper.GetInt("config_version") >= update.ConfigVersion || !viper.InConfig("usage_alert_threshold_percent") {
+		return
+	}
+	saved := withoutEnv(viper.GetViper())
+	percent := saved.GetFloat64("usage_alert_threshold_percent")
+	thresholds := saved.GetStringMap("usage_alert_thresholds")
+	if parseThresholdMap(thresholds)["default"] != notify.DefaultUsageAlertThresholdPercent || percent == notify.DefaultUsageAlertThresholdPercent {
+		return
+	}
+	// Into the file's layer, not viper.Set: an override would outlive later
+	// reloads of the file in watch mode.
+	_ = viper.MergeConfigMap(map[string]any{"usage_alert_thresholds": map[string]any{"default": percent}})
+}
+
 func initConfig() {
+	configLoadErr = nil
 	if cfgFile != "" {
 		viper.SetConfigFile(cfgFile)
 	} else {
@@ -250,7 +307,6 @@ func initConfig() {
 	viper.SetDefault("usage_alert_threshold_percent", notify.DefaultUsageAlertThresholdPercent)
 	viper.SetDefault("usage_alert_cooldown_minutes", notify.DefaultUsageAlertCooldownMinutes)
 	viper.SetDefault("usage_alert_quiet_until", "")
-	viper.SetDefault("usage_alert_thresholds", map[string]float64{"default": notify.DefaultUsageAlertThresholdPercent})
 	viper.SetDefault("session_refresh_enabled", false)
 	viper.SetDefault("session_refresh_interval", "daily")
 	viper.SetDefault("session_refresh_hour", schedule.DefaultHour)
@@ -266,6 +322,7 @@ func initConfig() {
 	viper.AutomaticEnv()
 
 	if err := viper.ReadInConfig(); err == nil {
+		dropStaleAlertDefault()
 		return
 	} else {
 		var notFound viper.ConfigFileNotFoundError
@@ -288,7 +345,6 @@ func initConfig() {
 		if configPath == "" {
 			configPath = "$HOME/.oct/config.yaml"
 		}
-		fmt.Fprintf(os.Stderr, "failed to load config %s: %v\n", configPath, err)
-		os.Exit(1)
+		configLoadErr = fmt.Errorf("failed to load config %s: %w", configPath, err)
 	}
 }

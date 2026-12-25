@@ -24,6 +24,7 @@ final class MenubarDaemonToggleTests: XCTestCase {
             touch "\(stateFile.path)"
         fi
         if [ "$3" = "disable" ]; then
+            if [ "$4" != "--keep-running" ]; then echo "would stop the running app" >&2; exit 3; fi
             rm -f "\(stateFile.path)"
         fi
         if [ "$3" = "--json" ]; then

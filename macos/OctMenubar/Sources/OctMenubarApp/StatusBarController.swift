@@ -98,8 +98,10 @@ final class StatusBarController: NSObject, NSApplicationDelegate, NSPopoverDeleg
         popover.behavior = .transient
         popover.animates = true
         popover.delegate = self
-        popover.contentSize = PopoverView.preferredSize(for: UsageSnapshot.placeholder.providers.count)
-        popover.contentViewController = NSHostingController(rootView: PopoverView(viewModel: viewModel, releaseMonitor: releaseMonitor))
+        let controller = NSHostingController(rootView: PopoverView(viewModel: viewModel, releaseMonitor: releaseMonitor))
+        // The popover follows the measured height of its content.
+        controller.sizingOptions = .preferredContentSize
+        popover.contentViewController = controller
     }
 
     private func bindSnapshot() {
@@ -108,7 +110,6 @@ final class StatusBarController: NSObject, NSApplicationDelegate, NSPopoverDeleg
             .sink { [weak self] snapshot in
                 self?.iconSnapshot = snapshot
                 self?.updateIcon()
-                self?.popover.contentSize = PopoverView.preferredSize(for: snapshot.providers.count)
             }
             .store(in: &cancellables)
     }

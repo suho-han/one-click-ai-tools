@@ -81,6 +81,11 @@ func runUsageResetCredit(cmd *cobra.Command, args []string) error {
 		})
 	}
 
+	// Nothing to spend: stop before prompting or calling consume.
+	if credits.AvailableCount <= 0 {
+		return resetCreditFailure(label, fmt.Errorf("no reset credits available; nothing was spent"))
+	}
+
 	if !usageResetCreditFlags.yes {
 		if !stdinIsTerminal() {
 			return fmt.Errorf("refusing to spend a reset credit non-interactively; pass --yes")

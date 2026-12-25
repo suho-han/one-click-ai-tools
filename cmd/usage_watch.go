@@ -49,6 +49,7 @@ func reloadUsageWatchConfig() error {
 		}
 		return err
 	}
+	dropStaleAlertDefault()
 	return nil
 }
 

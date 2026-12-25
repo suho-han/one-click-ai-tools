@@ -3,6 +3,7 @@ package cmd
 import (
 	"fmt"
 	"io"
+	"maps"
 	"strconv"
 	"strings"
 	"time"
@@ -19,6 +20,9 @@ type alertSettingsDraft struct {
 	// skips the quiet row unless its value changed, so saving unrelated
 	// settings never re-arms or clears a running timer.
 	initialQuiet string
+	// initial holds every row's opening value, for the same reason: saving an
+	// untouched threshold row would pin an inherited value.
+	initial map[string]string
 }
 
 type alertSettingsItem struct {
@@ -35,6 +39,7 @@ type alertSettingsModel struct {
 	// the draft so the confirmed model can rebuild a draft whose quiet row is
 	// skipped when untouched.
 	initialQuiet    string
+	initial         map[string]string
 	cancelled       bool
 	done            bool
 	editing         bool
@@ -81,7 +86,7 @@ func alertSettingsDraftFromViper() alertSettingsDraft {
 	if cfg.CooldownMinutes <= 0 {
 		values["cooldown_minutes"] = strconv.Itoa(notify.DefaultUsageAlertCooldownMinutes)
 	}
-	return alertSettingsDraft{values: values, initialQuiet: values["quiet"]}
+	return alertSettingsDraft{values: values, initialQuiet: values["quiet"], initial: maps.Clone(values)}
 }
 
 // alertQuietDraftValue renders the quiet timer row: either "off" or how long
@@ -143,7 +148,7 @@ func newAlertSettingsModel(draft alertSettingsDraft) alertSettingsModel {
 		items = append(items, alertSettingsItem{key: row.key, label: row.label, value: draft.values[row.key], cursor: i == 0})
 	}
 	items = append(items, alertSettingsItem{key: "confirm", label: "Confirm", cursor: false, confirm: true})
-	return alertSettingsModel{items: items, initialQuiet: draft.initialQuiet}
+	return alertSettingsModel{items: items, initialQuiet: draft.initialQuiet, initial: draft.initial}
 }
 
 func (m alertSettingsModel) Init() tea.Cmd { return nil }
@@ -336,6 +341,13 @@ func applyAlertSettingsDraft(draft alertSettingsDraft) error {
 			// effect of saving other settings.
 			continue
 		}
+		// Writing threshold_percent also moves the default, and writing a window
+		// row makes it an override, so only edited threshold rows are saved.
+		if strings.HasPrefix(row.key, "threshold") {
+			if opened, ok := draft.initial[row.key]; ok && opened == draft.values[row.key] {
+				continue
+			}
+		}
 		if err := validateAlertSettingsValue(row.key, draft.values[row.key]); err != nil {
 			return err
 		}
@@ -369,7 +381,7 @@ func applyCompletedAlertSettingsModel(model alertSettingsModel) error {
 	if model.cancelled || !model.done {
 		return nil
 	}
-	draft := alertSettingsDraft{values: make(map[string]string, len(alertSettingsRows)), initialQuiet: model.initialQuiet}
+	draft := alertSettingsDraft{values: make(map[string]string, len(alertSettingsRows)), initialQuiet: model.initialQuiet, initial: model.initial}
 	for _, item := range model.items {
 		if !item.confirm {
 			draft.values[item.key] = item.value

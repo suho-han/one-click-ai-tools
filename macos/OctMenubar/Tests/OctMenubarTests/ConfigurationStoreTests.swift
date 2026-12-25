@@ -124,6 +124,42 @@ final class ConfigurationStoreTests: XCTestCase {
         ])
     }
 
+    func testReopeningSettingsKeepsUnsavedEditsOnTopOfExternalChanges() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("oct-rebase-\(UUID())")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cli = directory.appendingPathComponent("oct")
+        let answer = directory.appendingPathComponent("answer.json")
+        func configure(hour: Int, codex: Bool) throws {
+            try #"{"config_file":"\#(directory.path)/none","session_refresh_enabled":false,"session_refresh_interval":"daily","session_refresh_hour":\#(hour),"tools":[{"name":"Codex","binary_name":"codex","enabled":\#(codex),"version":"2.0"},{"name":"Kimi","binary_name":"kimi","enabled":true,"version":"1.0"}]}"#
+                .write(to: answer, atomically: true, encoding: .utf8)
+        }
+        try "#!/bin/sh\ncat '\(answer.path)'\n".write(to: cli, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: cli.path)
+        let store = ConfigurationStore(service: OctCLIService(executableURL: cli, processTimeout: 5))
+
+        try configure(hour: 9, codex: true)
+        await store.loadDraft()
+        store.draft?.telemetryEnabled = false
+
+        try configure(hour: 14, codex: false)
+        await store.loadDraft()
+        XCTAssertEqual(store.draft?.telemetryEnabled, false, "the unsaved edit survives")
+        XCTAssertEqual(store.draft?.sessionRefreshHour, 14, "an untouched field follows the file")
+        XCTAssertEqual(store.draft?.tools.map(\.enabled), [false, true])
+        XCTAssertTrue(store.hasUnsavedChanges)
+
+        store.draft?.setTool("kimi", enabled: false)
+        store.draft?.moveTool("kimi", by: -1)
+        try configure(hour: 14, codex: false)
+        await store.loadDraft()
+        XCTAssertEqual(store.draft?.tools.map(\.binaryName), ["kimi", "codex"])
+        XCTAssertEqual(store.draft?.tools.map(\.enabled), [false, false])
+
+        store.revertDraft()
+        XCTAssertFalse(store.hasUnsavedChanges)
+    }
+
     func testReloadSkipsSubprocessWhenConfigFileUnchanged() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("oct-config-stamp-\(UUID())")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

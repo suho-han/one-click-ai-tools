@@ -7,6 +7,7 @@ import SwiftUI
 struct SettingsAutomationSection: View {
     @Binding var configDraft: ConfigurationDraft?
     let onDraftChange: () -> Void
+    let scheduleProblem: String?
     let menubarDaemonState: MenubarDaemonState?
     let onMenubarDaemonToggle: (Bool) -> Void
 
@@ -23,6 +24,10 @@ struct SettingsAutomationSection: View {
         ) {
             VStack(alignment: .leading, spacing: 8) {
                 Toggle("Refresh sessions automatically", isOn: sessionRefreshEnabledBinding)
+
+                if let scheduleProblem, configDraft?.sessionRefreshEnabled == true {
+                    SettingsFeedbackMessage(feedback: .warning(scheduleProblem), compact: true)
+                }
 
                 Picker("Refresh interval", selection: sessionRefreshIntervalBinding) {
                     ForEach(SessionRefreshIntervalOption.all) { option in
@@ -69,9 +74,9 @@ struct SettingsAutomationSection: View {
 
     private var menubarDaemonCaption: String {
         guard menubarDaemonState != nil else {
-            return "The installed oct binary does not report launch-at-login support."
+            return "The installed oct cannot report this setting. Update oct to change it here."
         }
-        return "Start the menubar automatically when you log in."
+        return "Opens the menu bar app when you log in. Turning this off keeps the running app open."
     }
 
     private var menubarDaemonBinding: Binding<Bool> {

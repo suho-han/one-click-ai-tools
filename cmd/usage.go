@@ -2,8 +2,10 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -51,6 +53,7 @@ func (m usageModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.KeyMsg:
 		if msg.String() == "ctrl+c" {
+			m.err = errors.New("interrupted")
 			return m, tea.Quit
 		}
 	case []usage.UsageResult:
@@ -154,32 +157,15 @@ var usageCmd = &cobra.Command{
 	Short:   "📊 Show tool usage report",
 	Long: `Show tool usage report for configured AI developer tools.
 
-To properly fetch usage, ensure you are authenticated:
-  - Antigravity: Run 'agy' once; usage is parsed from 'agy usage' (agy 1.5.22+)
-  - Claude:  Run 'claude auth login'; fallback usage is parsed from 'claude --print /usage'
-  - Command Code: Run 'commandcode login' or set COMMAND_CODE_API_KEY
-  - Cursor CLI: Official CLI install is recommended; usage remains best-effort with local fallback
-  - Copilot: Configure your token via 'oct config'
-  - OpenCode: Reads usage from local session logs first (no API token)
-  - Codex:   Automatically reads from local session logs
-  - Kimi Code: Run 'kimi login' or set KIMI_CODE_API_KEY (experimental)
-  - Qwen Code: Counts local usage records; daily cap is configurable (qwen_daily_limit) (experimental)
-  - MiniMax:  Set MINIMAX_CODING_API_KEY (or MINIMAX_API_KEY) (experimental)
+Sign-in steps for each provider: oct doctor credentials --help
 
 Extra accounts (codex, kimi, qwen, grok) get their own <provider>:<name>
 row below the provider row:
   oct config account add kimi work ~/.kimi-code-work
   KIMI_CODE_HOME=~/.kimi-code-work kimi login   (log that account in first)
 
-Standalone providers (fetched only when listed in agent_order or enabled_tools):
-  - Z.ai (GLM):   Set ZAI_API_KEY / ZHIPU_API_KEY, or sign in via 'opencode auth login' (experimental)
-  - DeepSeek:     Set DEEPSEEK_API_KEY (experimental)
-  - OpenRouter:   Set OPENROUTER_API_KEY (spending-limit tracking)
-  - Grok (xAI):   Run 'grok login' or set GROK_OAUTH_TOKEN (experimental)
-
-(experimental) = live API responses not yet verified against a real
-subscription; field shapes may still change. Verified live: codex, claude,
-commandcode, opencode, antigravity, openrouter.
+Z.ai, DeepSeek, OpenRouter and Grok are fetched only when listed in
+agent_order or enabled_tools.
 
 Legacy aliases 'gemini' and 'gemini-cli' still map to 'agy' for compatibility.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -244,6 +230,10 @@ Legacy aliases 'gemini' and 'gemini-cli' still map to 'agy' for compatibility.`,
 				if err != nil {
 					return fmt.Errorf("load snapshot (run 'oct monitor' to produce one): %w", err)
 				}
+				maxAge, _ := cmd.Flags().GetDuration("snapshot-max-age")
+				if age, ok := snapshot.Age(time.Now()); maxAge > 0 && (!ok || age > maxAge) {
+					return fmt.Errorf("the usage snapshot (captured %q) is older than %s; keep 'oct monitor' running, or pass --snapshot-max-age 0 to use it anyway", snapshot.CapturedAt, maxAge)
+				}
 				results = snapshot.Results
 			} else {
 				results, err = usageFetcher(cmd.Context())
@@ -302,15 +292,22 @@ Legacy aliases 'gemini' and 'gemini-cli' still map to 'agy' for compatibility.`,
 			} else {
 				usage.PrintTableWithTrends(fm.results, trends, time.Now())
 			}
-			const tip = "Tip: Run 'oct usage --help' for authentication instructions."
+			const tip = "Tip: Run 'oct doctor credentials --help' for authentication."
 			if ui.TerminalWidth(os.Stdout) < len(tip) {
-				fmt.Println("\nAuth help: oct usage --help")
+				fmt.Println("\nAuth: oct doctor credentials --help")
 			} else {
 				fmt.Println("\n" + tip)
 			}
 		}
+		if allProvidersFailed(fm.results) {
+			return errors.New("every provider returned an error")
+		}
 		return nil
 	},
+}
+
+func allProvidersFailed(results []usage.UsageResult) bool {
+	return len(results) > 0 && !slices.ContainsFunc(results, func(r usage.UsageResult) bool { return r.Status != "error" })
 }
 
 // recordAndLoadTrends appends live results to the local history (unless
@@ -364,6 +361,7 @@ func init() {
 	usageCmd.Flags().Duration("interval", 60*time.Second, "Periodic refresh interval for --watch (0 disables periodic refresh)")
 	usageCmd.Flags().String("format", "", "Structured output mode: json, compact, waybar, polybar, or swiftbar (overrides --json/--compact; statusline formats show remaining usage and hide providers without data)")
 	usageCmd.Flags().Bool("from-snapshot", false, "Render from the last 'oct monitor' snapshot instead of fetching live (requires --format)")
+	usageCmd.Flags().Duration("snapshot-max-age", time.Hour, "Oldest snapshot --from-snapshot accepts (0 accepts any)")
 	usageCmd.Flags().Bool("no-history", false, "Do not record this run in ~/.oct/state/usage-history.jsonl (also OCT_USAGE_HISTORY=0)")
 	usageCmd.Flags().Bool("no-trend", false, "Omit the ETA column and the JSON 'history' field")
 	usageCmd.Flags().String("snapshot-path", "", "Snapshot file for --from-snapshot (default ~/.oct/state/usage-latest.json)")

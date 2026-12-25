@@ -3,6 +3,7 @@ import SwiftUI
 
 struct FooterActionsView: View {
     let isRefreshing: Bool
+    let isRestarting: Bool
     let onRefresh: () -> Void
     let onRestartHelper: () -> Void
 
@@ -19,10 +20,10 @@ struct FooterActionsView: View {
             }
 
             HStack(spacing: 10) {
-                actionButton(title: "Restart helper", systemImage: "arrow.triangle.2.circlepath") {
+                actionButton(title: isRestarting ? "Restarting…" : "Restart oct", systemImage: "arrow.triangle.2.circlepath", disabled: isRestarting) {
                     onRestartHelper()
                 }
-                actionButton(title: "Quit helper", systemImage: "xmark.circle") {
+                actionButton(title: "Quit oct", systemImage: "xmark.circle") {
                     NSApp.terminate(nil)
                 }
             }

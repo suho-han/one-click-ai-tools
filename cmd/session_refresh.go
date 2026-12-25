@@ -106,12 +106,8 @@ func selectedRefreshProviders(flagProviders []string) []string {
 	if len(flagProviders) > 0 {
 		return splitCommaProviders(flagProviders)
 	}
-	enabled := viper.GetStringSlice("enabled_tools")
 	order := viper.GetStringSlice("agent_order")
-	tools := update.GetFilteredTools(enabled, update.GetOrderedTools(order))
-	if len(tools) == 0 {
-		tools = update.GetOrderedTools(order)
-	}
+	tools := update.GetFilteredTools(update.ConfiguredTools(), update.GetOrderedTools(order))
 	providers := make([]string, 0, len(tools))
 	for _, tool := range tools {
 		providers = append(providers, tool.BinaryName)

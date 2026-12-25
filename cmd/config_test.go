@@ -16,6 +16,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/spf13/viper"
 	"github.com/suho-han/one-click-ai-tools/internal/update"
+	"github.com/suho-han/one-click-ai-tools/internal/usage"
 )
 
 func TestConfigModel_HasControlRowsAtEnd(t *testing.T) {
@@ -93,7 +94,7 @@ func TestRunInteractiveConfig_FreshStartsUncheckedExistingKeepsAll(t *testing.T)
 	}
 }
 
-func TestConfigCmdRejectsEmptySelection(t *testing.T) {
+func TestConfigCmdSavesEmptySelectionAsNone(t *testing.T) {
 	t.Cleanup(viper.Reset)
 	viper.Reset()
 	path := filepath.Join(t.TempDir(), ".oct", "config.yaml")
@@ -104,15 +105,21 @@ func TestConfigCmdRejectsEmptySelection(t *testing.T) {
 	runConfigProgram = func(m configModel) (configModel, error) { return m, nil }
 
 	var out bytes.Buffer
+	allowConfigPicker(t)
 	command := *configCmd
 	command.SetOut(&out)
 	command.SetContext(context.Background())
 	err := configCmd.RunE(&command, nil)
-	if err == nil || !strings.Contains(err.Error(), "at least one provider") {
-		t.Fatalf("error = %v, want empty-selection rejection", err)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, statErr := os.Stat(path); !os.IsNotExist(statErr) {
-		t.Fatalf("empty selection wrote %s (stat err = %v)", path, statErr)
+	viper.Reset()
+	viper.SetConfigFile(path)
+	if err := viper.ReadInConfig(); err != nil {
+		t.Fatal(err)
+	}
+	if got := usage.SelectedTools(); len(got) != 0 {
+		t.Fatalf("selected %d tools after saving an empty selection", len(got))
 	}
 }
 

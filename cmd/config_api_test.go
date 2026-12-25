@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/spf13/viper"
+	"github.com/suho-han/one-click-ai-tools/internal/schedule"
 	"github.com/suho-han/one-click-ai-tools/internal/update"
 )
 
@@ -24,12 +25,16 @@ func TestBuildConfigSnapshot_enablesAllToolsWhenEnabledToolsUnset(t *testing.T) 
 	t.Cleanup(viper.Reset)
 	viper.Reset()
 	viper.Set("menubar_title_mode", "compact")
-	viper.Set("session_refresh_enabled", true)
-	viper.Set("session_refresh_interval", "weekly")
-	viper.Set("session_refresh_hour", 7)
+	// The registered job wins over the saved config.
+	viper.Set("session_refresh_enabled", false)
+	viper.Set("session_refresh_interval", "daily")
 	viper.Set("agent_order", []string{"codex", "agy", "claude"})
 
-	got := mustBuildConfigSnapshot(t, "/tmp/oct.yaml")
+	withFakeConfigScheduler(t, &fakeConfigScheduler{refresh: schedule.CurrentSchedule{Enabled: true, Interval: "weekly", Hour: 7}})
+	got, err := buildConfigSnapshot("/tmp/oct.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	if got.ConfigFile != "/tmp/oct.yaml" {
 		t.Fatalf("ConfigFile = %q, want /tmp/oct.yaml", got.ConfigFile)
@@ -576,5 +581,26 @@ func TestConfigUpdateMenubarRefreshInterval(t *testing.T) {
 				t.Errorf("saving %q: %v", rate, err)
 			}
 		}
+	}
+}
+
+func TestConfigSnapshotReportsScheduleProblems(t *testing.T) {
+	viperResetForTest(t)
+	original := configScheduleScheduler
+	t.Cleanup(func() { configScheduleScheduler = original })
+	configScheduleScheduler = func() (schedule.Scheduler, error) {
+		return &memoryScheduler{jobs: map[schedule.Task]schedule.CurrentSchedule{
+			schedule.SessionRefreshTask: {Enabled: true, Interval: "daily", Hour: 9, Problem: "last run exited with status 2"},
+		}}, nil
+	}
+	snapshot, err := buildConfigSnapshot("config.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "last run exited with status 2. Check ~/.oct/logs/session-refresh.log for the cause."; snapshot.SessionRefreshProblem != want {
+		t.Fatalf("problem = %q, want %q", snapshot.SessionRefreshProblem, want)
+	}
+	if snapshot.AgentUpdateProblem != "" {
+		t.Fatalf("agent-update problem = %q, want none", snapshot.AgentUpdateProblem)
 	}
 }

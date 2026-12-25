@@ -19,6 +19,22 @@ final class RestartHelperTests: XCTestCase {
         XCTAssertTrue(script.contains("'/Users/some one/tools/oct'"), "oct path must be shell-quoted")
     }
 
+    func testRestartNeedsAnOctThatRuns() async throws {
+        let stub = FileManager.default.temporaryDirectory.appendingPathComponent("oct-restart-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: stub) }
+        func write(_ body: String) throws {
+            try "#!/bin/sh\n\(body)\n".write(to: stub, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: stub.path)
+        }
+        try write("exit 0")
+        try await OctCLIService(executableURL: stub).verifyRunnable()
+        try write("exit 1")
+        do {
+            try await OctCLIService(executableURL: stub).verifyRunnable()
+            XCTFail("a broken oct must not pass")
+        } catch {}
+    }
+
     func testFooterSplitsRowBetweenRestartAndQuit() throws {
         let testFile = URL(fileURLWithPath: #filePath)
         let packageRoot = testFile
@@ -28,10 +44,10 @@ final class RestartHelperTests: XCTestCase {
         let footerPath = packageRoot.appendingPathComponent("Sources/OctMenubarApp/Views/FooterActionsView.swift")
         let footerSource = try String(contentsOf: footerPath, encoding: .utf8)
 
-        XCTAssertTrue(footerSource.contains("Restart helper"), "footer should offer a restart helper action")
-        XCTAssertTrue(footerSource.contains("Quit helper"), "footer should keep the quit helper action")
-        let restartRange = footerSource.range(of: "Restart helper")!
-        let quitRange = footerSource.range(of: "Quit helper")!
+        XCTAssertTrue(footerSource.contains("Restart oct"), "footer should offer a restart helper action")
+        XCTAssertTrue(footerSource.contains("Quit oct"), "footer should keep the quit helper action")
+        let restartRange = footerSource.range(of: "Restart oct")!
+        let quitRange = footerSource.range(of: "Quit oct")!
         XCTAssertLessThan(restartRange.lowerBound, quitRange.lowerBound, "restart should precede quit in the shared row")
         XCTAssertTrue(footerSource.contains("onRestartHelper"), "restart action should be caller-injected like refresh")
     }

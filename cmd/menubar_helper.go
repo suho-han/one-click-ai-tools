@@ -24,6 +24,18 @@ type menubarStopResult struct {
 	PIDs    []string
 }
 
+// menubarDevEnvKey set to "1" opts in to running the helper from a source
+// tree: build artifacts around the working directory or the oct executable,
+// and the `swift run` fallback. Off by default: the working directory does
+// not choose which helper runs.
+const menubarDevEnvKey = "OCT_MENUBAR_DEV"
+
+const menubarHelperInstallHint = "install it with scripts/install.sh, or from an oct checkout with 'oct menubar build-helper' and 'oct menubar install-helper' (" + menubarDevEnvKey + "=1 runs a source-tree build)"
+
+func menubarDevEnabled(env map[string]string) bool {
+	return strings.TrimSpace(env[menubarDevEnvKey]) == "1"
+}
+
 func resolveMenubarHelperLaunch(env map[string]string, execPath string, workingDir string) (menubarHelperLaunch, []string) {
 	helperPath, searched := resolveMenubarHelperPath(env, execPath, workingDir)
 	if helperPath != "" {
@@ -33,7 +45,7 @@ func resolveMenubarHelperLaunch(env map[string]string, execPath string, workingD
 	// The swift-package fallback runs the product named OctMenubarApp — a
 	// stable-track process — so the beta track skips it and falls through to
 	// the legacy Go menubar (its own process, correctly in the beta track).
-	if currentMenubarTrack() == menubarTrackBeta {
+	if currentMenubarTrack() == menubarTrackBeta || !menubarDevEnabled(env) {
 		return menubarHelperLaunch{}, searched
 	}
 
@@ -107,9 +119,9 @@ func menubarHelperCandidates(env map[string]string, execPath string, workingDir 
 
 	// Source-tree build artifacts carry the Swift package product name
 	// (OctMenubarApp), a stable-track process, so only the stable track
-	// ever resolves them; an installed beta looks for its own helper name
-	// in the install locations only.
-	if track == menubarTrackStable {
+	// ever resolves them, and only with the developer opt-in; an installed
+	// beta looks for its own helper name in the install locations only.
+	if track == menubarTrackStable && menubarDevEnabled(env) {
 		for _, base := range baseDirs {
 			cursor := filepath.Clean(base)
 			for i := 0; i < 6; i++ {
@@ -146,6 +158,10 @@ func menubarHelperCandidates(env map[string]string, execPath string, workingDir 
 	if rawPath := strings.TrimSpace(env["PATH"]); rawPath != "" {
 		for _, dir := range filepath.SplitList(rawPath) {
 			if strings.TrimSpace(dir) == "" {
+				continue
+			}
+			// A relative entry (".") would search the working directory.
+			if !filepath.IsAbs(dir) {
 				continue
 			}
 			appendInstalled(dir)
@@ -211,7 +227,7 @@ func swiftExecutableCandidates(env map[string]string) []string {
 	}
 	if rawPath := strings.TrimSpace(env["PATH"]); rawPath != "" {
 		for _, dir := range filepath.SplitList(rawPath) {
-			if strings.TrimSpace(dir) == "" {
+			if !filepath.IsAbs(dir) {
 				continue
 			}
 			appendCandidate(filepath.Join(dir, "swift"))
@@ -281,13 +297,38 @@ func isMenubarStopTarget(pid int, currentPID int, command string) bool {
 		return false
 	}
 
-	if isMenubarHelperExecutablePath(fields[0]) {
+	if isMenubarHelperExecutablePath(fields[0]) || isMenubarHelperExecutablePath(spacedHelperPath(command)) {
 		return true
 	}
 	if filepath.Base(fields[0]) == "swift" && len(fields) >= 2 && fields[1] == "run" && fields[len(fields)-1] == stableHelperName {
 		return true
 	}
 	return isOctMenubarInstanceCommand(fields)
+}
+
+// spacedHelperPath returns the helper executable a command line starts with when
+// its path contains spaces, else "". Such a prefix is ambiguous (a shell could
+// be running the helper), so it has to exist as a file.
+func spacedHelperPath(command string) string {
+	for _, name := range []string{betaHelperName, stableHelperName} {
+		marker := "/" + name
+		for from := 0; ; {
+			idx := strings.Index(command[from:], marker)
+			if idx < 0 {
+				break
+			}
+			end := from + idx + len(marker)
+			from = end
+			path := command[:end]
+			if (end < len(command) && command[end] != ' ') || !filepath.IsAbs(path) || !strings.Contains(path, " ") {
+				continue
+			}
+			if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+				return path
+			}
+		}
+	}
+	return ""
 }
 
 // isConfiguredMenubarHelperCommand reports whether a command line runs exactly

@@ -255,6 +255,7 @@ func TestCredentialPickerScriptedFlow(t *testing.T) {
 		return final.(configModel), nil
 	}
 	var out bytes.Buffer
+	allowConfigPicker(t)
 	command := *configCmd
 	command.SetContext(context.Background())
 	command.SetOut(&out)

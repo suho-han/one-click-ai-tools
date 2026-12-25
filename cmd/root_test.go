@@ -95,7 +95,7 @@ func TestReorderRootCommandsMaintenanceOrder(t *testing.T) {
 			maintenance = append(maintenance, c.Name())
 		}
 	}
-	want := []string{"update", "agent-update", "session-refresh", "doctor", "release-doctor", "completion"}
+	want := []string{"update", "agent-update", "session-refresh", "doctor", "release-doctor", "completion", "statusline"}
 	if strings.Join(maintenance, ",") != strings.Join(want, ",") {
 		t.Fatalf("maintenance order = %v, want %v", maintenance, want)
 	}

@@ -7,22 +7,21 @@ struct PopoverView: View {
     @ObservedObject var releaseMonitor: ReleaseUpdateMonitor
 
     private static let popoverWidth: CGFloat = 640
-    private static let popoverMaxHeight: CGFloat = 640
-    private static let estimatedChromeHeight: CGFloat = 294
-    private static let estimatedProviderRowHeight: CGFloat = 150
+    /// The provider list scrolls beyond this height; the header and the
+    /// actions below it always stay visible.
+    static let maxListHeight: CGFloat = 460
+    /// List height until the real one has been measured.
+    private static let initialListHeight: CGFloat = 300
+
+    @State private var measuredListHeight: CGFloat = 0
 
     private let providerColumnSpacing: CGFloat = 10
 
-    static func preferredSize(for providerCount: Int) -> CGSize {
-        let normalizedCount = max(providerCount, 1)
-        let rows = Int(ceil(Double(normalizedCount) / 2.0))
-        let height = estimatedChromeHeight + (CGFloat(rows) * estimatedProviderRowHeight)
-        return CGSize(width: popoverWidth, height: min(height, popoverMaxHeight))
+    static func listHeight(measured: CGFloat) -> CGFloat {
+        measured > 0 ? min(measured, maxListHeight) : initialListHeight
     }
 
     var body: some View {
-        let preferredSize = Self.preferredSize(for: viewModel.snapshot.providers.count)
-
         Group {
             if viewModel.snapshot.isPlaceholder {
                 loadingPlaceholder
@@ -30,7 +29,16 @@ struct PopoverView: View {
                 loadedContent
             }
         }
-        .frame(width: preferredSize.width, height: preferredSize.height, alignment: .topLeading)
+        .frame(width: Self.popoverWidth, alignment: .topLeading)
+        .fixedSize(horizontal: false, vertical: true)
+        .alert("Could Not Restart", isPresented: Binding(
+            get: { viewModel.restartError != nil },
+            set: { if !$0 { viewModel.restartError = nil } }
+        )) {
+            Button("Dismiss", role: .cancel) {}
+        } message: {
+            Text("oct is still running. \(viewModel.restartError ?? "")")
+        }
         .alert("Could Not Open Terminal", isPresented: Binding(
             get: { viewModel.reconnectError != nil },
             set: { if !$0 { viewModel.reconnectError = nil } }
@@ -41,59 +49,84 @@ struct PopoverView: View {
         }
     }
 
-    // First-load state: no placeholder provider cards, just the header and
-    // a single spinner centered in the popover.
+    // First-load state: no placeholder provider cards, just a spinner between
+    // the header and the actions, which already work.
     private var loadingPlaceholder: some View {
-        VStack {
+        VStack(alignment: .leading, spacing: 16) {
             HeaderView(snapshot: viewModel.snapshot, isRefreshing: viewModel.isRefreshing, releaseMonitor: releaseMonitor)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Spacer()
-            DelayedProgressView()
-                .controlSize(.large)
-                .accessibilityLabel("Loading usage")
-            Spacer()
+            Divider()
+            VStack(spacing: 8) {
+                DelayedProgressView()
+                    .controlSize(.large)
+                    .accessibilityHidden(true)
+                Text("Loading usage…")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 160)
+            Divider()
+            footer
         }
         .padding(16)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Color(nsColor: .windowBackgroundColor))
+    }
+
+    private var footer: some View {
+        FooterActionsView(
+            isRefreshing: viewModel.isRefreshing,
+            isRestarting: viewModel.isRestarting,
+            onRefresh: { viewModel.refresh() },
+            onRestartHelper: { viewModel.restartHelper() }
+        )
     }
 
     private var loadedContent: some View {
-        withResetCreditAlerts(loadedScrollContent)
+        withResetCreditAlerts(loadedLayout)
     }
 
-    private var loadedScrollContent: some View {
-        ScrollView(.vertical) {
-            VStack(alignment: .leading, spacing: 16) {
-                HeaderView(snapshot: viewModel.snapshot, isRefreshing: viewModel.isRefreshing, releaseMonitor: releaseMonitor)
-                if let refreshError = viewModel.refreshError {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                        Text("Refresh failed: \(refreshError)")
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-                    .padding(8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
-                    .accessibilityElement(children: .combine)
-                    .accessibilityLabel("Refresh failed: \(refreshError)")
+    private var loadedLayout: some View {
+        let height = Self.listHeight(measured: measuredListHeight)
+        let scrolls = measuredListHeight > height
+        return VStack(alignment: .leading, spacing: 16) {
+            HeaderView(snapshot: viewModel.snapshot, isRefreshing: viewModel.isRefreshing, releaseMonitor: releaseMonitor)
+            if let refreshError = viewModel.refreshError {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                    Text("Refresh failed: \(refreshError)")
+                        .lineLimit(6)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                Divider()
-                providerSection
-                Divider()
-                FooterActionsView(
-                    isRefreshing: viewModel.isRefreshing,
-                    onRefresh: { viewModel.refresh() },
-                    onRestartHelper: { viewModel.restartHelper() }
-                )
+                .font(.caption)
+                .foregroundStyle(.orange)
+                .padding(8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Refresh failed: \(refreshError)")
             }
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .topLeading)
+            Divider()
+            ScrollView(.vertical) {
+                providerSection
+                    .background(
+                        GeometryReader { geometry in
+                            Color.clear
+                                .onAppear { measuredListHeight = geometry.size.height }
+                                .onChange(of: geometry.size.height) { _, height in measuredListHeight = height }
+                        }
+                    )
+            }
+            .frame(height: height)
+            .scrollIndicators(scrolls ? .visible : .hidden)
+            .scrollDisabled(!scrolls)
+            // Lets a hover bubble of the last card hang over the actions.
+            .scrollClipDisabled(!scrolls)
+            .zIndex(1)
+            Divider()
+            footer
         }
+        .padding(16)
         .background(Color(nsColor: .windowBackgroundColor))
-        .scrollIndicators(.visible)
     }
 
     /// Confirmation and failure dialogs for the reset-credit spend. Both sit
@@ -131,7 +164,7 @@ struct PopoverView: View {
     private var providerSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Providers (remaining usage)")
+                Text("Remaining usage")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -140,6 +173,7 @@ struct PopoverView: View {
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
+                    .accessibilityLabel("\(viewModel.snapshot.providers.count) providers")
                     .background(
                         Capsule().fill(Color(nsColor: .quaternaryLabelColor).opacity(0.15))
                     )
@@ -152,6 +186,11 @@ struct PopoverView: View {
             // and spilled past the card background. Provider counts are
             // small, so eager layout costs nothing and sizes correctly.
             let providers = viewModel.snapshot.providers
+            if providers.isEmpty {
+                Text("No provider is selected. Choose the ones to show in Settings.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+            }
             // Column widths were measured once in UsageSnapshot.from, so each
             // column fits its widest content and body updates skip re-measuring.
             let columnWidths = viewModel.snapshot.rowColumnWidths
