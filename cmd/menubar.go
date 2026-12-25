@@ -209,7 +209,8 @@ controls the registration directly.`,
 	Example: `  oct menubar daemon              show status
   oct menubar daemon --json       status as JSON
   oct menubar daemon enable       register (starts at login, and now if idle)
-  oct menubar daemon disable      unregister`,
+  oct menubar daemon disable      unregister (and stop what it started)
+  oct menubar daemon disable --keep-running   unregister only`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if menubarDaemonJSON {
 			payload, err := menubarDaemonStatusJSON()
@@ -240,7 +241,8 @@ var menubarDaemonDisableCmd = &cobra.Command{
 	Use:   "disable",
 	Short: "Unregister the menubar daemon from starting at login",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return disableMenubarDaemon(cmd.OutOrStdout())
+		keepRunning, _ := cmd.Flags().GetBool("keep-running")
+		return disableMenubarDaemon(cmd.OutOrStdout(), keepRunning)
 	},
 }
 
@@ -417,5 +419,6 @@ func init() {
 	menubarCmd.AddCommand(menubarDaemonCmd)
 	menubarDaemonCmd.AddCommand(menubarDaemonEnableCmd)
 	menubarDaemonCmd.AddCommand(menubarDaemonDisableCmd)
+	menubarDaemonDisableCmd.Flags().Bool("keep-running", false, "do not stop the menubar the daemon started")
 	rootCmd.AddCommand(menubarCmd)
 }

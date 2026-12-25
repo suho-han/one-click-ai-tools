@@ -170,6 +170,16 @@ func installLaunchItem(item LaunchItem) (string, error) {
 // ignored on purpose: the plist's absence is the source of truth, and the
 // item may simply not be loaded.
 func DisableLaunchItem(label string) error {
+	return removeLaunchItem(label, true)
+}
+
+// RemoveLaunchItem only removes the plist. A loaded job keeps running until
+// logout, and does not come back after it.
+func RemoveLaunchItem(label string) error {
+	return removeLaunchItem(label, false)
+}
+
+func removeLaunchItem(label string, unload bool) error {
 	if strings.TrimSpace(label) == "" {
 		return errors.New("launch item label is required")
 	}
@@ -178,7 +188,9 @@ func DisableLaunchItem(label string) error {
 		return err
 	}
 	plistPath := launchItemPath(home, label)
-	_, _ = launchctlRun("unload", plistPath)
+	if unload {
+		_, _ = launchctlRun("unload", plistPath)
+	}
 	if err := os.Remove(plistPath); err != nil && !os.IsNotExist(err) {
 		return err
 	}

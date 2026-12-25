@@ -40,7 +40,7 @@ func TestDoctorRunsWithUnreadableConfig(t *testing.T) {
 	viperResetForTest(t)
 	t.Cleanup(func() { configLoadErr = nil })
 	var stdout, stderr bytes.Buffer
-	if code := runCLI([]string{"--config", path, "doctor", "credentials"}, &stdout, &stderr); code != 0 {
+	if code := runCLI([]string{"--config", path, "doctor", "credentials", "--json=false"}, &stdout, &stderr); code != 0 {
 		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
 	}
 	if !strings.Contains(stderr.String(), "failed to load config") || !strings.Contains(stdout.String(), "credentials doctor") {

@@ -583,3 +583,24 @@ func TestConfigUpdateMenubarRefreshInterval(t *testing.T) {
 		}
 	}
 }
+
+func TestConfigSnapshotReportsScheduleProblems(t *testing.T) {
+	viperResetForTest(t)
+	original := configScheduleScheduler
+	t.Cleanup(func() { configScheduleScheduler = original })
+	configScheduleScheduler = func() (schedule.Scheduler, error) {
+		return &memoryScheduler{jobs: map[schedule.Task]schedule.CurrentSchedule{
+			schedule.SessionRefreshTask: {Enabled: true, Interval: "daily", Hour: 9, Problem: "last run exited with status 2"},
+		}}, nil
+	}
+	snapshot, err := buildConfigSnapshot("config.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "last run exited with status 2. Check ~/.oct/logs/session-refresh.log for the cause."; snapshot.SessionRefreshProblem != want {
+		t.Fatalf("problem = %q, want %q", snapshot.SessionRefreshProblem, want)
+	}
+	if snapshot.AgentUpdateProblem != "" {
+		t.Fatalf("agent-update problem = %q, want none", snapshot.AgentUpdateProblem)
+	}
+}

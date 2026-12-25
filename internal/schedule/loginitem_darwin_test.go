@@ -185,6 +185,26 @@ func TestDisableLaunchItemRemovesPlistAndUnloads(t *testing.T) {
 	}
 }
 
+func TestRemoveLaunchItemLeavesTheJobLoaded(t *testing.T) {
+	home, calls := stubLaunchdForAutostart(t)
+	plistPath := filepath.Join(home, "Library", "LaunchAgents", "com.oct.menubar.plist")
+	if err := os.MkdirAll(filepath.Dir(plistPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(plistPath, []byte("plist"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := RemoveLaunchItem("com.oct.menubar"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(plistPath); !os.IsNotExist(err) {
+		t.Fatalf("plist still present: %v", err)
+	}
+	if len(*calls) != 0 {
+		t.Fatalf("launchctl calls = %v, want none", *calls)
+	}
+}
+
 func TestLaunchItemStatus(t *testing.T) {
 	origList := launchctlList
 	t.Cleanup(func() { launchctlList = origList })

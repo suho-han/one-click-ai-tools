@@ -30,7 +30,7 @@ func enableMenubarDaemon(out io.Writer) error {
 	return errors.New("menubar daemon management requires cgo-enabled darwin build")
 }
 
-func disableMenubarDaemon(out io.Writer) error {
+func disableMenubarDaemon(out io.Writer, keepRunning bool) error {
 	return errors.New("menubar daemon management requires cgo-enabled darwin build")
 }
 

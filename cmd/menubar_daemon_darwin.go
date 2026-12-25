@@ -21,6 +21,7 @@ var (
 	enableLaunchItemCmd  = schedule.EnableLaunchItem
 	installLaunchItemCmd = schedule.InstallLaunchItem
 	disableLaunchItemCmd = schedule.DisableLaunchItem
+	removeLaunchItemCmd  = schedule.RemoveLaunchItem
 	launchItemStatusCmd  = schedule.LaunchItemStatus
 )
 
@@ -182,8 +183,18 @@ func menubarDaemonStatusJSON() (string, error) {
 	return string(payload), nil
 }
 
-func disableMenubarDaemon(out io.Writer) error {
+// disableMenubarDaemon unregisters the login item. Unloading it also stops the
+// menubar launchd started, so keepRunning leaves the loaded job alone: the
+// settings toggle runs inside that menubar.
+func disableMenubarDaemon(out io.Writer, keepRunning bool) error {
 	label := menubarDaemonLabel(currentMenubarTrack())
+	if keepRunning {
+		if err := removeLaunchItemCmd(label); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "menubar daemon disabled (%s). The running menubar stays open and will not start at the next login.\n", label)
+		return nil
+	}
 	if err := disableLaunchItemCmd(label); err != nil {
 		return err
 	}

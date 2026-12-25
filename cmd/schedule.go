@@ -259,8 +259,19 @@ func printScheduleProblem(w io.Writer, s schedule.Scheduler, task schedule.Task,
 		return
 	}
 	state, err := s.Describe(task)
-	if err != nil || state.Problem == "" {
+	if err != nil {
 		return
+	}
+	if text := scheduleProblemText(task, state); text != "" {
+		fmt.Fprintf(w, "Problem: %s\n", text)
+	}
+}
+
+// scheduleProblemText is the problem of an enabled job followed by the next
+// step, or "" when none was detected.
+func scheduleProblemText(task schedule.Task, state schedule.CurrentSchedule) string {
+	if !state.Enabled || state.Problem == "" {
+		return ""
 	}
 	advice := fmt.Sprintf("Check ~/.oct/logs/%s.log for the cause.", task)
 	if strings.HasPrefix(state.Problem, "program not found") {
@@ -278,7 +289,7 @@ func printScheduleProblem(w io.Writer, s schedule.Scheduler, task schedule.Task,
 		}
 		advice = fmt.Sprintf("Run `%s to register the current oct path.", command)
 	}
-	fmt.Fprintf(w, "Problem: %s. %s\n", state.Problem, advice)
+	return fmt.Sprintf("%s. %s", state.Problem, advice)
 }
 
 func selectedScheduleTask(cmd *cobra.Command) (schedule.Task, error) {

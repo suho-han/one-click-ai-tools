@@ -39,6 +39,8 @@ type configScheduleSnapshot struct {
 	Enabled  bool   `json:"enabled"`
 	Interval string `json:"interval"`
 	Hour     int    `json:"hour"`
+	// Problem says why an enabled job looks broken, and what to do about it.
+	Problem string `json:"-"`
 }
 
 type configSnapshot struct {
@@ -48,6 +50,8 @@ type configSnapshot struct {
 	SessionRefreshEnabled  bool                    `json:"session_refresh_enabled"`
 	SessionRefreshInterval string                  `json:"session_refresh_interval"`
 	SessionRefreshHour     int                     `json:"session_refresh_hour"`
+	SessionRefreshProblem  string                  `json:"session_refresh_problem,omitempty"`
+	AgentUpdateProblem     string                  `json:"agent_update_problem,omitempty"`
 	TelemetryEnabled       bool                    `json:"telemetry_enabled"`
 	AgentUpdateSchedule    configScheduleSnapshot  `json:"agent_update_schedule"`
 	AgentOrder             []string                `json:"agent_order"`
@@ -248,6 +252,8 @@ func buildConfigSnapshot(configFile string) (configSnapshot, error) {
 		SessionRefreshEnabled:  refresh.Enabled,
 		SessionRefreshInterval: refresh.Interval,
 		SessionRefreshHour:     refresh.Hour,
+		SessionRefreshProblem:  refresh.Problem,
+		AgentUpdateProblem:     agentUpdateSchedule.Problem,
 		TelemetryEnabled:       viper.GetBool("telemetry_enabled"),
 		AgentUpdateSchedule:    agentUpdateSchedule,
 		AgentOrder:             agentOrder,
@@ -282,7 +288,12 @@ func buildAgentUpdateScheduleSnapshot() (configScheduleSnapshot, error) {
 		// midnight just because the schedule is off.
 		hour = schedule.DefaultHour
 	}
-	return configScheduleSnapshot{Enabled: state.Enabled, Interval: state.Interval, Hour: hour}, nil
+	return configScheduleSnapshot{
+		Enabled:  state.Enabled,
+		Interval: state.Interval,
+		Hour:     hour,
+		Problem:  scheduleProblemText(schedule.AgentUpdateTask, state),
+	}, nil
 }
 
 // buildSessionRefreshSnapshot reports the job that is actually registered, so
@@ -302,6 +313,7 @@ func buildSessionRefreshSnapshot() (configScheduleSnapshot, error) {
 		Enabled:  state.Enabled,
 		Interval: normalizedConfigRefreshInterval(viper.GetString("session_refresh_interval")),
 		Hour:     normalizedConfigRefreshHour(viper.GetInt("session_refresh_hour")),
+		Problem:  scheduleProblemText(schedule.SessionRefreshTask, state),
 	}
 	if state.Enabled && state.Interval != "" {
 		snapshot.Interval = state.Interval

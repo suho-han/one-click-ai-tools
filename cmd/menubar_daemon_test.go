@@ -140,7 +140,7 @@ func TestDisableMenubarDaemon(t *testing.T) {
 	_, _, disabled := stubDaemonSeams(t)
 
 	var out bytes.Buffer
-	if err := disableMenubarDaemon(&out); err != nil {
+	if err := disableMenubarDaemon(&out, false); err != nil {
 		t.Fatalf("disableMenubarDaemon: %v", err)
 	}
 	if len(*disabled) != 1 || (*disabled)[0] != stableMenubarDaemonLabel {
@@ -148,6 +148,24 @@ func TestDisableMenubarDaemon(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "keeps running") {
 		t.Fatalf("output = %q, want the manual-instance note", out.String())
+	}
+}
+
+func TestDisableMenubarDaemonKeepRunning(t *testing.T) {
+	stubMenubarTrack(t, "0.1.6")
+	_, _, disabled := stubDaemonSeams(t)
+	var removed []string
+	original := removeLaunchItemCmd
+	t.Cleanup(func() { removeLaunchItemCmd = original })
+	removeLaunchItemCmd = func(label string) error {
+		removed = append(removed, label)
+		return nil
+	}
+	if err := disableMenubarDaemon(&bytes.Buffer{}, true); err != nil {
+		t.Fatal(err)
+	}
+	if len(*disabled) != 0 || len(removed) != 1 || removed[0] != stableMenubarDaemonLabel {
+		t.Fatalf("disabled = %v, removed = %v", *disabled, removed)
 	}
 }
 
