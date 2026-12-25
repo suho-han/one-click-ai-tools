@@ -22,16 +22,17 @@ struct SettingsAlertSection: View {
                 // The controls only matter while alerts are on, but `.disabled`
                 // would gray out the sliders and erase their threshold colors
                 // (macOS renders disabled controls in gray regardless of tint),
-                // so gate interaction instead and dim with opacity alone.
+                // so gate their interaction instead and dim with opacity alone.
                 VStack(alignment: .leading, spacing: 10) {
-                    Toggle("Use the same threshold for 5h, 7d, and 1m", isOn: sharedThresholdBinding)
+                    Toggle("Use the same threshold for the 5-hour, weekly and monthly windows", isOn: sharedThresholdBinding)
+                        .disabled(!alertsEnabled)
 
                     if sharesAlertThreshold {
                         alertPercentSlider(title: "Alert threshold", binding: alertMainThresholdBinding)
                     } else {
-                        alertPercentSlider(title: "5h", binding: alertFiveHoursThresholdBinding, indent: 18, secondaryLabel: true)
-                        alertPercentSlider(title: "7d", binding: alertSevenDaysThresholdBinding, indent: 18, secondaryLabel: true)
-                        alertPercentSlider(title: "1m", binding: alertMonthlyThresholdBinding, indent: 18, secondaryLabel: true)
+                        alertPercentSlider(title: "5 hours", binding: alertFiveHoursThresholdBinding, indent: 18, secondaryLabel: true)
+                        alertPercentSlider(title: "Week", binding: alertSevenDaysThresholdBinding, indent: 18, secondaryLabel: true)
+                        alertPercentSlider(title: "Month", binding: alertMonthlyThresholdBinding, indent: 18, secondaryLabel: true)
                     }
 
                     alertPickerRow(title: "Cooldown", selection: alertCooldownMinutesBinding) {
@@ -39,6 +40,7 @@ struct SettingsAlertSection: View {
                             Text(AlertSettings.cooldownLabel(for: minutes)).tag(minutes)
                         }
                     }
+                    .disabled(!alertsEnabled)
 
                     alertPickerRow(title: "Quiet timer", selection: alertQuietChoiceBinding) {
                         Text("Off").tag(0)
@@ -46,6 +48,7 @@ struct SettingsAlertSection: View {
                             Text("\(hours) hr").tag(hours)
                         }
                     }
+                    .disabled(!alertsEnabled)
 
                     if let quietUntilDate = alertQuietUntilDate, quietUntilDate > Date() {
                         Text("Quiet until \(quietUntilDate.formatted(date: .omitted, time: .shortened))")
@@ -57,6 +60,8 @@ struct SettingsAlertSection: View {
                 .opacity(alertsEnabled ? 1 : 0.45)
             }
         }
+        .onAppear(perform: reconcileSharedThresholdPreference)
+        .onChange(of: configDraft?.alert.thresholds) { reconcileSharedThresholdPreference() }
     }
 
     private var alertsEnabled: Bool {
@@ -79,7 +84,9 @@ struct SettingsAlertSection: View {
                 .frame(width: 120, alignment: .leading)
                 .padding(.leading, indent)
             ThresholdSlider(value: binding, range: 5...99, color: thresholdTrackColor(binding.wrappedValue))
-                .accessibilityLabel(title)
+                .accessibilityLabel("\(title) alert threshold")
+                .accessibilityValue("\(Int(binding.wrappedValue.rounded()))%")
+                .accessibilityHidden(!alertsEnabled)
             Text("\(Int(binding.wrappedValue.rounded()))%")
                 .font(.system(size: 11, weight: .medium).monospacedDigit())
                 .foregroundStyle(.secondary)

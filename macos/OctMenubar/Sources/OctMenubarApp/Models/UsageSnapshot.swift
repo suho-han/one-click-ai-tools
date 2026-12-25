@@ -5,22 +5,18 @@ struct UsageSnapshot: Equatable {
     let statusItemTitle: String
     let statusItemAccessibilityLabel: String
     let title: String
-    let summaryLine: String
     let lastRefreshLabel: String
-    let nextRefreshLabel: String
     var autoRefreshLabel: String
-    let providers: [ProviderCard]
+    var providers: [ProviderCard]
     /// Usage-row column widths measured once when the snapshot is built, so
     /// SwiftUI body evaluations do not re-measure every provider row font.
-    let rowColumnWidths: UsageRowMetrics.ColumnWidths
+    var rowColumnWidths: UsageRowMetrics.ColumnWidths
 
     static let placeholder = UsageSnapshot(
         statusItemTitle: "oct",
         statusItemAccessibilityLabel: "oct usage loading",
         title: "One Click AI Tools",
-        summaryLine: "Loading usage…",
         lastRefreshLabel: "-",
-        nextRefreshLabel: "pending",
         autoRefreshLabel: "1m",
         providers: [
             ProviderCard(name: "codex", status: .loading, metrics: [], message: "Waiting for first refresh"),
@@ -35,9 +31,7 @@ struct UsageSnapshot: Equatable {
             statusItemTitle: "oct",
             statusItemAccessibilityLabel: "oct usage refresh failed",
             title: "One Click AI Tools",
-            summaryLine: "Refresh failed",
             lastRefreshLabel: "-",
-            nextRefreshLabel: "pending",
             autoRefreshLabel: DurationFormatter.label(for: refreshInterval),
             providers: [
                 ProviderCard(name: "oct", status: .error, metrics: [], message: message),
@@ -59,7 +53,10 @@ struct ProviderCard: Equatable, Identifiable {
     let name: String
     let plan: String
     let status: ProviderStatus
-    let metrics: [UsageMetric]
+    var metrics: [UsageMetric]
+    /// Set when the last fetch failed and `metrics` are the ones measured at
+    /// this time.
+    var staleSince: Date?
     /// Unused rate-limit reset credits reported by the provider, nil when
     /// the provider has no such concept — drives the "( 🎁 N )" badge.
     let resetCredits: Int?
@@ -78,6 +75,7 @@ struct ProviderCard: Equatable, Identifiable {
         plan: String = "unknown",
         status: ProviderStatus,
         metrics: [UsageMetric],
+        staleSince: Date? = nil,
         resetCredits: Int? = nil,
         resetCreditTarget: String? = nil,
         resetCreditDetails: [ResetCreditDetail] = [],
@@ -92,6 +90,7 @@ struct ProviderCard: Equatable, Identifiable {
         self.plan = plan
         self.status = status
         self.metrics = metrics
+        self.staleSince = staleSince
         self.resetCredits = resetCredits
         self.resetCreditTarget = resetCreditTarget
         self.resetCreditDetails = resetCreditDetails
@@ -100,6 +99,24 @@ struct ProviderCard: Equatable, Identifiable {
         self.canReconnect = authRequired && canReconnect
         self.activity24h = activity24h
         self.message = message
+    }
+
+    /// Why this card is not OK and what happens next; nil for a healthy card.
+    var notice: String? {
+        guard status == .warn || status == .error else { return nil }
+        let reason = message?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let next: String
+        if canReconnect {
+            next = "Click Re-auth to sign in again in Terminal."
+        } else if authRequired {
+            next = "Sign in with the provider's own CLI, then refresh."
+        } else if status == .error {
+            next = "oct tries again at the next refresh."
+        } else {
+            next = ""
+        }
+        let parts = [reason, next].filter { !$0.isEmpty }
+        return parts.isEmpty ? nil : parts.joined(separator: "\n")
     }
 
     var resetCreditBadgeLabel: String? {
@@ -256,12 +273,29 @@ struct UsageMetric: Equatable {
     /// Formatted time until the window resets, nil when the provider does
     /// not publish a reset time for this bucket.
     var resetsIn: String?
+    /// When the window resets, so an open popover can count down.
+    var resetsAt: Date?
 
-    init(label: String, value: String, percent: Double? = nil, resetsIn: String? = nil) {
+    init(label: String, value: String, percent: Double? = nil, resetsIn: String? = nil, resetsAt: Date? = nil) {
         self.label = label
         self.value = value
         self.percent = percent
         self.resetsIn = resetsIn
+        self.resetsAt = resetsAt
+    }
+
+    /// Time left at `now`, or that the window has already reset since the
+    /// value was measured.
+    func countdown(now: Date) -> String? {
+        guard let resetsAt else { return resetsIn }
+        return ResetCountdown.text(for: resetsAt.timeIntervalSince(now)) ?? Self.resetText
+    }
+
+    static let resetText = "reset"
+
+    /// "Resets Dec 25, 2026 at 2:05 PM".
+    var resetDateText: String? {
+        resetsAt.map { "Resets \($0.formatted(date: .abbreviated, time: .shortened))" }
     }
 
     var isWeekly: Bool {
@@ -270,7 +304,12 @@ struct UsageMetric: Equatable {
 
     /// Column label in the Settings provider tiles; model names are kept.
     var windowLabel: String {
-        label == "7d" ? "Week" : label
+        label == "7d" ? "Week" : cardLabel
+    }
+
+    /// Row label on a card. "1m" is the monthly window, but reads as a minute.
+    var cardLabel: String {
+        label == "1m" ? "Month" : label
     }
 
     /// The rounded percentage, or the raw value of a count-only bucket.
@@ -455,13 +494,37 @@ extension UsageSnapshot {
             statusItemTitle: statusItem.title,
             statusItemAccessibilityLabel: statusItem.accessibilityLabel,
             title: "One Click AI Tools",
-            summaryLine: "\(summary.total) providers · \(summary.ok) ok · \(summary.warn) warn · \(summary.error) error",
             lastRefreshLabel: formatter.string(from: refreshDate),
-            nextRefreshLabel: formatter.string(from: refreshDate.addingTimeInterval(refreshInterval)),
             autoRefreshLabel: DurationFormatter.label(for: refreshInterval),
             providers: providers,
             rowColumnWidths: UsageRowMetrics.columnWidths(for: providers)
         )
+    }
+
+    /// How long a failing provider keeps showing its last measured usage.
+    static let lastGoodLifetime: TimeInterval = 6 * 3600
+
+    /// Fills providers whose fetch failed with the usage `previous` showed.
+    /// Windows that have reset since are left out.
+    func keepingLastGood(from previous: UsageSnapshot, measuredAt: Date, now: Date = Date()) -> UsageSnapshot {
+        var merged = self
+        merged.providers = providers.map { card in
+            guard card.status == .error, card.metrics.isEmpty,
+                  let old = previous.providers.first(where: { $0.name == card.name }) else { return card }
+            let since = old.staleSince ?? measuredAt
+            let metrics = old.metrics.filter { metric in
+                metric.resetsAt.map { $0 > now } ?? true
+            }
+            guard !metrics.isEmpty, now.timeIntervalSince(since) < Self.lastGoodLifetime else { return card }
+            var kept = card
+            kept.metrics = metrics
+            kept.staleSince = since
+            return kept
+        }
+        if merged.providers != providers {
+            merged.rowColumnWidths = UsageRowMetrics.columnWidths(for: merged.providers)
+        }
+        return merged
     }
 
     private static func aggregateStatus(summary: UsageResponse.Summary) -> ProviderStatus {
@@ -622,14 +685,17 @@ extension UsageSnapshot {
     // the Go side -- see AGENTS.md.
     private static func metric(label: String, raw: String, isPercent: Bool, reset: String?, now: Date) -> UsageMetric {
         let countdown = ResetCountdown.label(until: reset, now: now)
+        // Set only with a countdown: a reset that was already past when the
+        // value arrived says nothing.
+        let resetsAt = countdown == nil ? nil : ResetCountdown.parseResetTime(reset)
         guard isPercent else {
-            return UsageMetric(label: label, value: raw, resetsIn: countdown)
+            return UsageMetric(label: label, value: raw, resetsIn: countdown, resetsAt: resetsAt)
         }
         guard let used = Double(raw) else {
-            return UsageMetric(label: label, value: raw + "%", resetsIn: countdown)
+            return UsageMetric(label: label, value: raw + "%", resetsIn: countdown, resetsAt: resetsAt)
         }
         let remaining = Self.roundedPercent(min(max(100 - used, 0), 100))
-        return UsageMetric(label: label, value: String(format: "%.1f%%", remaining), percent: remaining, resetsIn: countdown)
+        return UsageMetric(label: label, value: String(format: "%.1f%%", remaining), percent: remaining, resetsIn: countdown, resetsAt: resetsAt)
     }
 
     /// Percent is stored at the same one-decimal precision the pill text

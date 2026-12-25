@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import XCTest
 @testable import OctMenubarApp
 
@@ -65,9 +66,7 @@ final class UsageSnapshotTests: XCTestCase {
         )
 
         XCTAssertEqual(snapshot.statusItemTitle, "oct")
-        XCTAssertEqual(snapshot.summaryLine, "2 providers · 1 ok · 1 warn · 0 error")
         XCTAssertEqual(snapshot.lastRefreshLabel, "02:12:44")
-        XCTAssertEqual(snapshot.nextRefreshLabel, "02:13:44")
         XCTAssertEqual(snapshot.autoRefreshLabel, "1m")
         XCTAssertEqual(snapshot.providers.count, 2)
         XCTAssertEqual(snapshot.providers[0], ProviderCard(name: "codex", status: .ok, metrics: [.init(label: "5h", value: "37.0%", percent: 37.0), .init(label: "7d", value: "65.0%", percent: 65.0)], message: "Usage extracted from local Codex session logs"))
@@ -240,8 +239,6 @@ final class UsageSnapshotTests: XCTestCase {
 
         let response = try JSONDecoder().decode(UsageResponse.self, from: Data(json.utf8))
         let snapshot = UsageSnapshot.from(response: response, refreshDate: .now, refreshInterval: 60)
-
-        XCTAssertEqual(snapshot.summaryLine, "2 providers · 1 ok · 1 warn · 0 error")
         XCTAssertEqual(snapshot.statusItemTitle, "oct")
         XCTAssertEqual(snapshot.providers.map(\.status), [.warn, .ok])
     }
@@ -396,8 +393,8 @@ final class UsageSnapshotTests: XCTestCase {
         XCTAssertEqual(
             snapshot.providers[0].metrics,
             [
-                .init(label: "5h", value: "45.0%", percent: 45.0, resetsIn: "3h 12m"),
-                .init(label: "7d", value: "65.0%", percent: 65.0, resetsIn: "7d"),
+                .init(label: "5h", value: "45.0%", percent: 45.0, resetsIn: "3h 12m", resetsAt: ResetCountdown.parseResetTime("2026-06-12T20:24:44Z")),
+                .init(label: "7d", value: "65.0%", percent: 65.0, resetsIn: "7d", resetsAt: ResetCountdown.parseResetTime("1781889164000")),
                 .init(label: "1m", value: "10.0%", percent: 10.0, resetsIn: nil),
             ]
         )
@@ -938,6 +935,7 @@ final class UsageSnapshotTests: XCTestCase {
         }
     }
 
+    @MainActor
     func testConfigurationDraftRevertsToLoadedSnapshot() {
         let snapshot = ConfigurationSnapshot(
             configFile: "/tmp/config.yaml",
@@ -950,16 +948,17 @@ final class UsageSnapshotTests: XCTestCase {
                 ConfigTool(name: "OpenAI Codex", binaryName: "codex", enabled: true),
             ]
         )
+        let store = ConfigurationStore(snapshot: snapshot)
         var draft = ConfigurationDraft(snapshot: snapshot)
         draft.menubarTitleMode = .oct
         draft.setTool("codex", enabled: false)
         draft.telemetryEnabled = true
 
-        draft.revert(to: snapshot)
+        store.draft = draft
 
-        XCTAssertEqual(draft.menubarTitleMode, .compact)
-        XCTAssertFalse(draft.telemetryEnabled)
-        XCTAssertEqual(draft.tools.map(\.enabled), [true])
+        store.revertDraft()
+
+        XCTAssertEqual(store.draft, ConfigurationDraft(snapshot: snapshot))
     }
 
     func testConfigurationDraftPersistsMenubarTitleModeSelection() throws {
@@ -994,8 +993,7 @@ final class UsageSnapshotTests: XCTestCase {
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: override.path)
 
         let resolution = OctCLIService.resolveExecutable(
-            environment: ["OCT_MENUBAR_OCT_PATH": override.path],
-            currentDirectoryURL: temp,
+            environment: ["OCT_MENUBAR_OCT_PATH": override.path, "PATH": "/usr/bin"],
             processExecutableURL: temp.appendingPathComponent("OctMenubarApp")
         )
 
@@ -1016,7 +1014,6 @@ final class UsageSnapshotTests: XCTestCase {
 
         let resolution = OctCLIService.resolveExecutable(
             environment: [:],
-            currentDirectoryURL: URL(fileURLWithPath: "/"),
             processExecutableURL: macOSDir.appendingPathComponent("OctMenubarApp")
         )
 
@@ -1037,7 +1034,6 @@ final class UsageSnapshotTests: XCTestCase {
 
         let resolution = OctCLIService.resolveExecutable(
             environment: [:],
-            currentDirectoryURL: URL(fileURLWithPath: "/"),
             processExecutableURL: macOSDir.appendingPathComponent("OctMenubarApp-beta")
         )
 
@@ -1055,7 +1051,6 @@ final class UsageSnapshotTests: XCTestCase {
 
         let resolution = OctCLIService.resolveExecutable(
             environment: [:],
-            currentDirectoryURL: URL(fileURLWithPath: "/"),
             processExecutableURL: macOSDir.appendingPathComponent("OctMenubarApp-beta")
         )
 
@@ -1074,7 +1069,6 @@ final class UsageSnapshotTests: XCTestCase {
 
         let resolution = OctCLIService.resolveExecutable(
             environment: [:],
-            currentDirectoryURL: workingDir,
             processExecutableURL: workingDir.appendingPathComponent(".build/debug/OctMenubarApp")
         )
 
@@ -1082,17 +1076,75 @@ final class UsageSnapshotTests: XCTestCase {
         XCTAssertTrue(resolution.searchedPaths.contains(oct.standardizedFileURL.path))
     }
 
-    @MainActor
-    func testPopoverPreferredSizeCapsHeightForScrollableContent() {
-        let compact = PopoverView.preferredSize(for: 2)
-        XCTAssertEqual(compact.width, 640)
-        let fiveProviders = PopoverView.preferredSize(for: 5)
-        XCTAssertLessThan(compact.height, fiveProviders.height)
-        XCTAssertEqual(fiveProviders.height, 640)
+    func testResolveExecutableOnlySearchesTrustedLocations() {
+        let helper = URL(fileURLWithPath: "/Users/someone/tools/bin/OctMenubarApp.app/Contents/MacOS/OctMenubarApp")
+        let paths = OctCLIService.candidateExecutableURLs(
+            environment: ["OCT_MENUBAR_OCT_PATH": "custom/oct", "PATH": ".:relative/bin::/usr/local/bin"],
+            processExecutableURL: helper
+        ).map(\.path)
+        XCTAssertEqual(paths, [
+            "/Users/someone/tools/bin/OctMenubarApp.app/Contents/MacOS/oct",
+            "/Users/someone/tools/bin/oct",
+            "/usr/local/bin/oct",
+        ])
+    }
 
-        let crowded = PopoverView.preferredSize(for: 12)
-        XCTAssertEqual(crowded.width, 640)
-        XCTAssertEqual(crowded.height, fiveProviders.height)
+    func testFailedProviderKeepsLastGoodUsageUntilItIsOld() throws {
+        func snapshot(_ status: String, buckets: String, at date: Date) throws -> UsageSnapshot {
+            let json = #"{"summary":{},"results":[{"provider":"codex","status":"\#(status)","used":"n/a","unit":"percent","message":"timed out",\#(buckets)}]}"#
+            let response = try JSONDecoder().decode(UsageResponse.self, from: Data(json.utf8))
+            return UsageSnapshot.from(response: response, refreshDate: date, refreshInterval: 60, now: date)
+        }
+        let start = try XCTUnwrap(ResetCountdown.parseResetTime("2026-11-22T12:00:00Z"))
+        let buckets = #""buckets":{"5h":"20","7d":"40"},"bucket_resets":{"5h":"2026-11-22T13:00:00Z","7d":"2026-11-25T12:00:00Z"}"#
+        let good = try snapshot("ok", buckets: buckets, at: start)
+        let failed = try snapshot("error", buckets: #""buckets":{}"#, at: start)
+
+        let soon = failed.keepingLastGood(from: good, measuredAt: start, now: start.addingTimeInterval(60))
+        XCTAssertEqual(soon.providers[0].metrics.map(\.value), ["80.0%", "60.0%"])
+        XCTAssertEqual(soon.providers[0].staleSince, start)
+        XCTAssertEqual(soon.providers[0].status, .error)
+        XCTAssertEqual(soon.providers[0].notice, "timed out\noct tries again at the next refresh.")
+
+        // The 5h window has reset, and the age still counts from the
+        // measurement after a second failure.
+        let later = failed.keepingLastGood(from: soon, measuredAt: start.addingTimeInterval(60), now: start.addingTimeInterval(2 * 3600))
+        XCTAssertEqual(later.providers[0].metrics.map(\.label), ["7d"])
+        XCTAssertEqual(later.providers[0].staleSince, start)
+        let old = failed.keepingLastGood(from: later, measuredAt: start, now: start.addingTimeInterval(7 * 3600))
+        XCTAssertTrue(old.providers[0].metrics.isEmpty)
+        XCTAssertNil(ProviderCard(name: "codex", status: .ok, metrics: [], message: "cached").notice)
+    }
+
+    func testMetricCountdownFollowsTheClock() throws {
+        let start = try XCTUnwrap(ResetCountdown.parseResetTime("2026-11-22T12:00:00Z"))
+        let metric = UsageMetric(label: "1m", value: "40.0%", percent: 40, resetsIn: "1h", resetsAt: start.addingTimeInterval(3600))
+        XCTAssertEqual(metric.countdown(now: start), "1h")
+        XCTAssertEqual(metric.countdown(now: start.addingTimeInterval(1800)), "30m")
+        XCTAssertEqual(metric.countdown(now: start.addingTimeInterval(3600)), UsageMetric.resetText)
+        XCTAssertEqual(metric.cardLabel, "Month")
+        XCTAssertNil(UsageMetric(label: "7d", value: "1%").countdown(now: start))
+    }
+
+    @MainActor
+    func testPopoverListFollowsItsContentUpToTheCap() {
+        XCTAssertGreaterThan(PopoverView.listHeight(measured: 0), 0, "unmeasured content still needs room")
+        XCTAssertEqual(PopoverView.listHeight(measured: 120), 120)
+        XCTAssertEqual(PopoverView.listHeight(measured: 5000), PopoverView.maxListHeight)
+    }
+
+    /// The real popover content, sized the way NSPopover asks for it: a longer
+    /// list must grow it, and only up to the cap.
+    @MainActor
+    func testLoadedPopoverHasAFiniteSize() throws {
+        let service = OctCLIService(executableURL: URL(fileURLWithPath: "/nonexistent/oct"))
+        let model = UsageViewModel(service: service, configurationStore: ConfigurationStore(service: service), usesUsageStream: false)
+        let controller = NSHostingController(rootView: PopoverView(viewModel: model, releaseMonitor: .shared))
+        controller.sizingOptions = .preferredContentSize
+        let size = controller.sizeThatFits(in: CGSize(width: 2000, height: 2000))
+        XCTAssertEqual(size.width, 640)
+        XCTAssertGreaterThan(size.height, 200)
+        XCTAssertLessThan(size.height, 800)
     }
 
     func testSettingsActionUsesSwiftUISettingsLink() throws {
@@ -1162,8 +1214,6 @@ final class UsageSnapshotTests: XCTestCase {
 
         XCTAssertTrue(headerSource.contains("lastRefreshLabel"))
         XCTAssertFalse(popoverSource.contains("lastRefreshLabel"))
-        XCTAssertFalse(headerSource.contains("nextRefreshLabel"))
-        XCTAssertFalse(popoverSource.contains("nextRefreshLabel"))
         XCTAssertTrue(headerSource.contains("autoRefreshLabel"))
         XCTAssertFalse(popoverSource.contains("autoRefreshLabel"))
     }
@@ -1176,9 +1226,7 @@ final class UsageSnapshotTests: XCTestCase {
             statusItemTitle: "oct",
             statusItemAccessibilityLabel: "oct usage",
             title: "Usage Overview",
-            summaryLine: "ok",
             lastRefreshLabel: "just now",
-            nextRefreshLabel: "in 1m",
             autoRefreshLabel: "1m",
             providers: [
                 ProviderCard(name: "codex", status: .ok, metrics: [], message: nil),

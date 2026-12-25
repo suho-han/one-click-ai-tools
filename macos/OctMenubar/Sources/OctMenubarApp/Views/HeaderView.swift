@@ -36,9 +36,6 @@ struct HeaderView: View {
                 }
             }
             Spacer()
-            if snapshot.statusItemTitle != "oct" {
-                statusPill
-            }
             if !snapshot.isPlaceholder {
                 VStack(alignment: .trailing, spacing: 2) {
                     if snapshot.lastRefreshLabel != "-" {
@@ -50,7 +47,7 @@ struct HeaderView: View {
                         } else {
                             Image(systemName: "clock")
                         }
-                        Text(snapshot.autoRefreshLabel)
+                        Text("Every \(snapshot.autoRefreshLabel)")
                     }
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("Auto refresh every \(snapshot.autoRefreshLabel)")
@@ -75,7 +72,7 @@ struct HeaderView: View {
         Button {
             installer.requestUpdate(to: update)
         } label: {
-            Text("⬇️ update")
+            Label("Update", systemImage: "arrow.down.circle")
                 .font(.system(size: 11, weight: .semibold))
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
@@ -86,16 +83,4 @@ struct HeaderView: View {
         .help(installer.isUpdating ? "oct update is running" : "A newer oct release (\(update.tag)) is available — confirm oct update")
         .accessibilityLabel("Update available; confirm oct update")
     }
-
-    private var statusPill: some View {
-        Text(snapshot.statusItemTitle.replacingOccurrences(of: "oct", with: "").trimmingCharacters(in: .whitespaces))
-            .font(.system(size: 11, weight: .bold, design: .rounded))
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(
-                Capsule().fill(Color(nsColor: .quaternaryLabelColor).opacity(0.15))
-            )
-    }
-
 }

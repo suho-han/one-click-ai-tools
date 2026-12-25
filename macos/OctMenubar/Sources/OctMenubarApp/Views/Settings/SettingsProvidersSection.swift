@@ -13,6 +13,7 @@ struct SettingsProvidersSection: View {
     let singleUpdateBinaries: Set<String>
     let agentUpdateProgress: AgentUpdateProgress?
     let versionChecks: [String: ToolVersionCheckState]
+    let scheduleProblem: String?
     let onRunAgentUpdate: (Bool) -> Void
     let onUpdateProvider: (String) -> Void
 
@@ -48,7 +49,7 @@ struct SettingsProvidersSection: View {
 
                 if configDraft?.hasEnabledTool == false {
                     SettingsFeedbackMessage(
-                        feedback: .warning("Select at least one provider."),
+                        feedback: .informational("No provider is selected, so oct shows no usage."),
                         compact: true
                     )
                 }
@@ -220,9 +221,9 @@ struct SettingsProvidersSection: View {
                 .font(.system(size: 10, weight: .semibold).monospacedDigit())
                 .fixedSize()
         }
-        if let resetsIn = metric.resetsIn {
+        if let resetText = metric.resetDateText ?? metric.resetsIn.map({ "Resets in \($0)" }) {
             cell
-                .help("Resets in \(resetsIn)")
+                .help(resetText)
                 .togglesTile(toggle)
         } else {
             cell.allowsHitTesting(false)
@@ -363,7 +364,7 @@ struct SettingsProvidersSection: View {
                     requestAgentUpdateRun()
                 } label: {
                     Label(
-                        isAgentUpdating ? "Updating providers…" : "Run agent-update now",
+                        isAgentUpdating ? "Updating providers…" : "Update providers now",
                         systemImage: "arrow.triangle.down.circle"
                     )
                 }
@@ -416,6 +417,10 @@ struct SettingsProvidersSection: View {
                 if configDraft?.agentUpdateSchedule.isCustom == true {
                     Text("On (custom)").tag(AgentUpdateSchedule.customTag)
                 }
+            }
+
+            if let scheduleProblem, configDraft?.agentUpdateSchedule.enabled == true {
+                SettingsFeedbackMessage(feedback: .warning(scheduleProblem), compact: true)
             }
 
             if configDraft?.agentUpdateSchedule.usesHour == true {

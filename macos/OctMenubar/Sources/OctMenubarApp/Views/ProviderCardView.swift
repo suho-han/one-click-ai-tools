@@ -80,6 +80,23 @@ struct ProviderCardView: View {
             if !provider.metrics.isEmpty {
                 metricStrip
             }
+
+            if let since = provider.staleSince {
+                Text("Last known usage, from \(since.formatted(date: .omitted, time: .shortened))")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+            }
+
+            if let notice = provider.notice {
+                Text(notice)
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(4)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
+                    .help(notice)
+            }
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -140,6 +157,7 @@ struct ProviderCardView: View {
                 .fill(provider.status.tint)
                 .frame(width: 8, height: 8)
                 .padding(.top, 4)
+                .accessibilityHidden(true)
         }
     }
 
@@ -184,6 +202,7 @@ struct ProviderCardView: View {
                 .disabled(isOpeningReconnectTerminal)
             } else {
                 statusBadgeLabel
+                    .accessibilityLabel("\(provider.name) status: \(provider.status.rawValue)")
             }
         }
         .overlay(alignment: .bottomTrailing) {
@@ -222,7 +241,8 @@ struct ProviderCardView: View {
             }
             return instruction
         }
-        return hasMessage ? provider.message : nil
+        // A problem is already written out on the card.
+        return hasMessage && provider.notice == nil ? provider.message : nil
     }
 
     /// Fully opaque tooltip anchored to the badge's trailing edge so it extends
@@ -274,11 +294,14 @@ struct ProviderCardView: View {
     }
 
     private var metricStrip: some View {
-        VStack(spacing: 4) {
-            ForEach(Array(provider.metrics.enumerated()), id: \.offset) { _, metric in
-                metricRow(metric)
+        TimelineView(.periodic(from: .now, by: 60)) { context in
+            VStack(spacing: 4) {
+                ForEach(Array(provider.metrics.enumerated()), id: \.offset) { _, metric in
+                    metricRow(metric, countdown: metric.countdown(now: context.date))
+                }
             }
         }
+        .opacity(provider.staleSince == nil ? 1 : 0.6)
     }
 
     /// One usage row, stretched to the card's full width and split into
@@ -288,9 +311,9 @@ struct ProviderCardView: View {
     /// block reserves its width even when empty so rows without a reset
     /// time keep the same bar width. Non-percent buckets (request counts)
     /// have no bar: the value flexes after the label instead.
-    private func metricRow(_ metric: UsageMetric) -> some View {
+    private func metricRow(_ metric: UsageMetric, countdown: String?) -> some View {
         HStack(spacing: 6) {
-            Text(metric.label)
+            Text(metric.cardLabel)
                 .lineLimit(1)
                 .frame(width: columnWidths.label, alignment: .leading)
             if let percent = metric.percent {
@@ -304,7 +327,7 @@ struct ProviderCardView: View {
                     .lineLimit(1)
                     .foregroundStyle(.primary)
             }
-            Text(metric.resetsIn ?? "")
+            Text(countdown ?? "")
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .frame(width: columnWidths.countdown, alignment: .trailing)
@@ -317,7 +340,8 @@ struct ProviderCardView: View {
             Capsule().fill(accentCapsuleBackground)
         )
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(metricAccessibilityLabel(metric))
+        .accessibilityLabel(metricAccessibilityLabel(metric, countdown: countdown))
+        .help(metric.resetDateText ?? "")
     }
 
     /// Full-width remaining-quota bar: the fill shrinks as quota is
@@ -342,10 +366,12 @@ struct ProviderCardView: View {
         .accessibilityHidden(true)
     }
 
-    private func metricAccessibilityLabel(_ metric: UsageMetric) -> String {
-        var parts = [metric.label, metric.value]
-        if let resetsIn = metric.resetsIn {
-            parts.append("resets in \(resetsIn)")
+    private func metricAccessibilityLabel(_ metric: UsageMetric, countdown: String?) -> String {
+        var parts = [metric.windowLabel, metric.percent == nil ? metric.value : "\(metric.value) remaining"]
+        if countdown == UsageMetric.resetText {
+            parts.append("has reset since the last refresh")
+        } else if let countdown {
+            parts.append("resets in \(countdown)")
         }
         return parts.joined(separator: ", ")
     }
