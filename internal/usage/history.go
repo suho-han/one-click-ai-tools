@@ -3,10 +3,12 @@ package usage
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -18,8 +20,11 @@ import (
 const (
 	historyMaxAge   = 30 * 24 * time.Hour
 	historyMaxLines = 20000
-	trendWindow     = 6 * time.Hour
-	activityWindow  = 24 * time.Hour
+	// historyRepeatInterval is how often an unchanged reading is recorded.
+	historyRepeatInterval = 5 * time.Minute
+	historyLockTimeout    = 2 * time.Second
+	trendWindow           = 6 * time.Hour
+	activityWindow        = 24 * time.Hour
 	// activityResetDrop is the drop in percentage points above which a lower
 	// reading is a window reset rather than jitter.
 	activityResetDrop = 1.0
@@ -65,6 +70,10 @@ func samplesFromResults(results []UsageResult, now time.Time) []HistorySample {
 	var out []HistorySample
 	for _, r := range results {
 		if !strings.EqualFold(strings.TrimSpace(r.Unit), "percent") {
+			// A count unit still carries a used percentage in "quota" (Copilot).
+			if used, ok := ParsePercent(r.Buckets["quota"]); ok {
+				out = append(out, HistorySample{TS: ts, Provider: r.Provider, Window: "quota", Unit: "percent", Used: used, Limit: 100})
+			}
 			continue
 		}
 		if used, ok := ParsePercent(r.Used); ok {
@@ -136,6 +145,22 @@ func AppendHistory(path string, results []UsageResult, now time.Time) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
 	}
+	// The lock keeps another oct process's samples from being lost when this
+	// one replaces the file.
+	ctx, cancel := context.WithTimeout(context.Background(), historyLockTimeout)
+	defer cancel()
+	unlock, err := lockFile(ctx, path+".lock")
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	recorded, err := LoadHistory(path)
+	if err != nil {
+		return err
+	}
+	if samples = newHistorySamples(recorded, samples, now); len(samples) == 0 {
+		return nil
+	}
 	var buf bytes.Buffer
 	for _, s := range samples {
 		b, err := json.Marshal(s)
@@ -157,6 +182,24 @@ func AppendHistory(path string, results []UsageResult, now time.Time) error {
 		return werr
 	}
 	return pruneHistory(path, now)
+}
+
+// newHistorySamples drops readings that repeat a recent one, so that frequent
+// refreshes do not push the last 24 hours out of the line limit.
+func newHistorySamples(recorded, samples []HistorySample, now time.Time) []HistorySample {
+	type key struct{ provider, window string }
+	last := make(map[key]HistorySample, len(samples))
+	for _, s := range recorded {
+		last[key{s.Provider, s.Window}] = s
+	}
+	return slices.DeleteFunc(samples, func(s HistorySample) bool {
+		prev, ok := last[key{s.Provider, s.Window}]
+		if !ok || prev.Used != s.Used {
+			return false
+		}
+		at, err := time.Parse(time.RFC3339, prev.TS)
+		return err == nil && !at.After(now) && now.Sub(at) < historyRepeatInterval
+	})
 }
 
 func pruneHistory(path string, now time.Time) error {
@@ -318,7 +361,7 @@ func ComputeTrends(samples []HistorySample, results []UsageResult, now time.Time
 		for _, w := range windows {
 			var resetAt time.Time
 			if v, ok := r.BucketResets[w]; ok {
-				resetAt, _ = time.Parse(time.RFC3339, v)
+				resetAt, _ = parseBucketResetTime(v)
 			}
 			t := ComputeBurn(samples, r.Provider, w, now, resetAt)
 			if t == nil {

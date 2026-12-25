@@ -5,8 +5,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"slices"
 	"strings"
+	"time"
 )
 
 type Manager string
@@ -22,6 +25,7 @@ const (
 	ClaudeNative         Manager = "claude-native"
 	OpenCodeNative       Manager = "opencode-native"
 	CopilotNative        Manager = "copilot-native"
+	CursorNative         Manager = "cursor-native"
 	CursorAgent          Manager = "cursor-agent"
 	AntigravityUpdater   Manager = "antigravity-updater"
 	AntigravityInstaller Manager = "antigravity-installer"
@@ -43,6 +47,29 @@ var npmFreeInstallScripts = map[Manager]string{
 	KimiInstaller:     "https://code.kimi.com/kimi-code/install.sh",
 	QwenInstaller:     "https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com/installation/install-qwen-standalone.sh",
 	OpenCodeInstaller: "https://opencode.ai/install",
+}
+
+// httpsOnlyCurl starts every curl whose output is piped into a shell: the
+// request and any redirect must stay on https, with TLS 1.2 or newer.
+const httpsOnlyCurl = "curl --proto '=https' --proto-redir '=https' --tlsv1.2"
+
+func curlToBash(flags, url string) string {
+	return httpsOnlyCurl + " " + flags + " " + url + " | bash"
+}
+
+// remoteScript returns the shell pipeline of a manager that downloads a vendor
+// script and executes it; ok is false for every other manager.
+func (m Manager) remoteScript() (pipeline string, ok bool) {
+	switch m {
+	case CursorAgent:
+		return curlToBash("-fsS", "https://cursor.com/install"), true
+	case AntigravityInstaller:
+		return curlToBash("-fsSL", "https://antigravity.google/cli/install.sh"), true
+	}
+	if url, ok := npmFreeInstallScripts[m]; ok {
+		return curlToBash("-fsSL", url), true
+	}
+	return "", false
 }
 
 // npmFreeInstallerManagers maps the normalized binary names of tools that
@@ -84,13 +111,47 @@ var noChangePatterns = map[Manager][]string{
 	Pnpm:               {"already up to date"},
 	Yarn:               {"already up to date"},
 	Brew:               {"already installed", "up-to-date"},
-	ClaudeNative:       {"already up to date", "already on the latest version", "latest version"},
-	OpenCodeNative:     {"already up to date", "already on the latest version", "latest version"},
-	CopilotNative:      {"already up to date", "already on the latest version", "latest version"},
-	CursorAgent:        {"already up to date", "already on the latest version", "latest version"},
-	AntigravityUpdater: {"already up to date", "already on the latest version", "latest version", "no update available"},
+	ClaudeNative:       {"already up to date", "already on the latest version"},
+	OpenCodeNative:     {"already up to date", "already on the latest version"},
+	CopilotNative:      {"already up to date", "already on the latest version"},
+	CursorNative:       {"already up to date", "already on the latest version"},
+	CursorAgent:        {"already up to date", "already on the latest version"},
+	AntigravityUpdater: {"already up to date", "already on the latest version", "no update available"},
 	Cargo:              {"is already installed", "use --force to override"},
 	Pip:                {"requirement already satisfied"},
+}
+
+// failedExitNoChangePhrases lists what may turn a non-zero exit into "already
+// up to date": only an explicit "nothing to do" statement. npm, pnpm, yarn and
+// pip have none; pip, for one, prints "requirement already satisfied" for
+// dependencies of an install that goes on to fail.
+var failedExitNoChangePhrases = map[Manager][]string{
+	Brew:               {"already installed", "already up-to-date"},
+	Cargo:              {"is already installed"},
+	ClaudeNative:       {"already up to date", "already on the latest version"},
+	OpenCodeNative:     {"already up to date", "already on the latest version"},
+	CopilotNative:      {"already up to date", "already on the latest version"},
+	CursorAgent:        {"already up to date", "already on the latest version"},
+	AntigravityUpdater: {"already up to date", "already on the latest version", "no update available"},
+}
+
+// failureReport matches output that says something went wrong.
+var failureReport = regexp.MustCompile(`(?im)^[^a-z0-9\n]*(error\b|fatal\b|npm err)|\berror:|\b(failed|failure|unable|cannot|can't|could not|couldn't)\b|[✗✖]`)
+
+// legacyBrewNoChange is how Homebrew before 2.2.0 said nothing was outdated,
+// exiting 1; later releases warn and exit 0.
+var legacyBrewNoChange = regexp.MustCompile(`(?m)^Error: (\S+ \S+ already installed)\s*$`)
+
+// noChangeDespiteError reports whether the output of a command that exited
+// non-zero still only says there was nothing to do.
+func (m Manager) noChangeDespiteError(output string) bool {
+	if m == Brew {
+		output = legacyBrewNoChange.ReplaceAllString(output, "$1")
+	}
+	if failureReport.MatchString(output) {
+		return false
+	}
+	return containsAnyFold(output, failedExitNoChangePhrases[m])
 }
 
 // DetectManager resolves the manager that owns t's installed copy.
@@ -127,6 +188,9 @@ func detectManagerWithReason(ctx context.Context, t Tool) (Manager, string) {
 	}
 
 	if isCursorTool(t) {
+		if hasCursorUpdater(ctx) {
+			return CursorNative, "active binary updater"
+		}
 		return CursorAgent, "tool-specific installer"
 	}
 
@@ -202,6 +266,9 @@ func (m Manager) InstallCommand(t Tool) *exec.Cmd {
 }
 
 func (m Manager) InstallCommandCtx(ctx context.Context, t Tool) *exec.Cmd {
+	if pipeline, ok := m.remoteScript(); ok {
+		return commandContextWithEnv(ctx, "bash", "-o", "pipefail", "-c", pipeline)
+	}
 	switch m {
 	case ClaudeNative:
 		return commandContextWithEnv(ctx, firstAvailableBinary(t), "update")
@@ -209,14 +276,10 @@ func (m Manager) InstallCommandCtx(ctx context.Context, t Tool) *exec.Cmd {
 		return commandContextWithEnv(ctx, firstAvailableBinary(t), "upgrade")
 	case CopilotNative:
 		return commandContextWithEnv(ctx, firstAvailableBinary(t), "update")
-	case CursorAgent:
-		return commandContextWithEnv(ctx, "bash", "-o", "pipefail", "-c", "curl https://cursor.com/install -fsS | bash")
 	case AntigravityUpdater:
 		return commandContextWithEnv(ctx, firstAvailableBinary(t), "update")
-	case AntigravityInstaller:
-		return commandContextWithEnv(ctx, "bash", "-o", "pipefail", "-c", "curl -fsSL https://antigravity.google/cli/install.sh | bash")
-	case ClaudeInstaller, CodexInstaller, CopilotInstaller, KimiInstaller, QwenInstaller, OpenCodeInstaller:
-		return commandContextWithEnv(ctx, "bash", "-o", "pipefail", "-c", "curl -fsSL "+npmFreeInstallScripts[m]+" | bash")
+	case CursorNative:
+		return commandContextWithEnv(ctx, cursorBinary, "update")
 	case Brew:
 		return commandContextWithEnv(ctx, "brew", "upgrade", t.BrewTarget())
 	case Pnpm:
@@ -236,23 +299,23 @@ func (m Manager) InstallCommandCtx(ctx context.Context, t Tool) *exec.Cmd {
 
 func (m Manager) GetInstalledVersion(ctx context.Context, t Tool) string {
 	switch m {
-	case ClaudeNative, OpenCodeNative, CopilotNative, CursorAgent, AntigravityUpdater, AntigravityInstaller,
+	case ClaudeNative, OpenCodeNative, CopilotNative, CursorNative, CursorAgent, AntigravityUpdater, AntigravityInstaller,
 		ClaudeInstaller, CodexInstaller, CopilotInstaller, KimiInstaller, QwenInstaller, OpenCodeInstaller:
 		return versionFromBinary(ctx, t)
 	case Brew:
-		out, _ := commandContextWithEnv(ctx, "brew", "list", "--versions", t.BrewTarget()).Output()
+		out, _ := probeOutput(commandContextWithEnv(ctx, "brew", "list", "--versions", t.BrewTarget()))
 		parts := strings.Fields(strings.TrimSpace(string(out)))
 		if len(parts) >= 2 {
 			return parts[1]
 		}
-		out, _ = commandContextWithEnv(ctx, "brew", "list", "--versions", "--cask", t.BrewTarget()).Output()
+		out, _ = probeOutput(commandContextWithEnv(ctx, "brew", "list", "--versions", "--cask", t.BrewTarget()))
 		parts = strings.Fields(strings.TrimSpace(string(out)))
 		if len(parts) >= 2 {
 			return parts[1]
 		}
 		return versionFromBinary(ctx, t)
 	case Pnpm:
-		out, _ := commandContextWithEnv(ctx, "pnpm", "list", "-g", t.Package, "--depth=0").Output()
+		out, _ := probeOutput(commandContextWithEnv(ctx, "pnpm", "list", "-g", t.Package, "--depth=0"))
 		for _, line := range strings.Split(string(out), "\n") {
 			if strings.Contains(line, t.Package) {
 				parts := strings.Fields(line)
@@ -263,10 +326,10 @@ func (m Manager) GetInstalledVersion(ctx context.Context, t Tool) string {
 		}
 		return ""
 	case Yarn:
-		out, _ := commandContextWithEnv(ctx, "yarn", "global", "list", "--pattern", t.Package).Output()
+		out, _ := probeOutput(commandContextWithEnv(ctx, "yarn", "global", "list", "--pattern", t.Package))
 		return parseVersionFromAtSuffix(string(out), t.Package)
 	case Cargo:
-		out, _ := commandContextWithEnv(ctx, "cargo", "install", "--list").Output()
+		out, _ := probeOutput(commandContextWithEnv(ctx, "cargo", "install", "--list"))
 		for _, line := range strings.Split(string(out), "\n") {
 			if strings.HasPrefix(strings.TrimSpace(line), packageWithoutManagerPrefix(t.Package)+" ") {
 				fields := strings.Fields(strings.TrimSuffix(strings.TrimSpace(line), ":"))
@@ -277,10 +340,10 @@ func (m Manager) GetInstalledVersion(ctx context.Context, t Tool) string {
 		}
 		return ""
 	case GoInstall:
-		out, _ := commandContextWithEnv(ctx, t.BinaryName, "--version").Output()
+		out, _ := probeOutput(commandContextWithEnv(ctx, t.BinaryName, "--version"))
 		return strings.TrimSpace(string(out))
 	case Pip:
-		out, _ := commandContextWithEnv(ctx, "python3", "-m", "pip", "show", packageWithoutManagerPrefix(t.Package)).Output()
+		out, _ := probeOutput(commandContextWithEnv(ctx, "python3", "-m", "pip", "show", packageWithoutManagerPrefix(t.Package)))
 		for _, line := range strings.Split(string(out), "\n") {
 			if strings.HasPrefix(strings.ToLower(line), "version:") {
 				return strings.TrimSpace(strings.TrimPrefix(line, "Version:"))
@@ -288,7 +351,7 @@ func (m Manager) GetInstalledVersion(ctx context.Context, t Tool) string {
 		}
 		return ""
 	default:
-		out, _ := commandContextWithEnv(ctx, "npm", "list", "-g", t.Package, "--depth=0").Output()
+		out, _ := probeOutput(commandContextWithEnv(ctx, "npm", "list", "-g", t.Package, "--depth=0"))
 		return parseVersionFromAtSuffix(string(out), t.Package)
 	}
 }
@@ -296,7 +359,7 @@ func (m Manager) GetInstalledVersion(ctx context.Context, t Tool) string {
 // defaultCommandOutput runs a probe with the caller's context so a hung
 // manager command is killed by the overall install ceiling.
 func defaultCommandOutput(ctx context.Context, name string, args ...string) ([]byte, error) {
-	return commandContextWithEnv(ctx, name, args...).CombinedOutput()
+	return boundedCombinedOutput(commandContextWithEnv(ctx, name, args...))
 }
 
 func parseVersionFromAtSuffix(output, pkg string) string {
@@ -310,11 +373,13 @@ func parseVersionFromAtSuffix(output, pkg string) string {
 	return ""
 }
 
+// IsNoChangeOutput is for a command that exited zero; see noChangeDespiteError
+// for the non-zero case.
 func (m Manager) IsNoChangeOutput(output string) bool {
-	patterns, ok := noChangePatterns[m]
-	if !ok {
-		return false
-	}
+	return containsAnyFold(output, noChangePatterns[m])
+}
+
+func containsAnyFold(output string, patterns []string) bool {
 	out := strings.ToLower(output)
 	for _, p := range patterns {
 		if strings.Contains(out, p) {
@@ -348,6 +413,36 @@ func packageWithoutManagerPrefix(pkg string) string {
 
 func isCursorTool(t Tool) bool {
 	return t.MatchesName("cursor-agent") || t.MatchesName("cursor") || t.MatchesName("agent")
+}
+
+// cursorBinary is the only name oct runs for Cursor's own updater: the
+// aliases `cursor` and `agent` may belong to other programs.
+const cursorBinary = "cursor-agent"
+
+// cursorProbeTimeout bounds the help probe for Cursor's update subcommand.
+const cursorProbeTimeout = 5 * time.Second
+
+// hasCursorUpdater reports whether the installed Cursor CLI has its own update
+// subcommand. Only the canonical binary is asked, never an alias, and only a
+// usage line naming the subcommand counts: the CLI also takes free-form prompt
+// words, so a successful exit alone proves nothing.
+func hasCursorUpdater(ctx context.Context) bool {
+	if path, err := binaryLookup(cursorBinary); err != nil || strings.TrimSpace(path) == "" {
+		return false
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, cursorProbeTimeout)
+	defer cancel()
+	out, err := memoizedCommandOutput(probeCtx, cursorBinary, "update", "--help")
+	if err != nil {
+		return false
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) > 0 && fields[0] == "Usage:" && slices.Contains(fields, "update") {
+			return true
+		}
+	}
+	return false
 }
 
 func isClaudeTool(t Tool) bool {

@@ -4,7 +4,13 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"github.com/spf13/viper"
+	"github.com/suho-han/one-click-ai-tools/internal/ui"
 )
+
+// colorEnabled gates every ANSI color in this package; swappable in tests.
+var colorEnabled = ui.ColorEnabled
 
 type Tool struct {
 	Name          string
@@ -52,7 +58,7 @@ func (t Tool) hexRGB() (uint8, uint8, uint8, bool) {
 
 func (t Tool) Colorize(text string) string {
 	r, g, b, ok := t.hexRGB()
-	if !ok {
+	if !ok || !colorEnabled() {
 		return text
 	}
 	return fmt.Sprintf("\x1b[38;2;%d;%d;%dm%s\x1b[0m", r, g, b, text)
@@ -60,7 +66,7 @@ func (t Tool) Colorize(text string) string {
 
 func (t Tool) ColorizeWithBackgroundBlackText(text string) string {
 	r, g, b, ok := t.hexRGB()
-	if !ok {
+	if !ok || !colorEnabled() {
 		return text
 	}
 	return fmt.Sprintf("\x1b[48;2;%d;%d;%dm\x1b[30m%s\x1b[0m", r, g, b, text)
@@ -233,6 +239,37 @@ func GetOrderedTools(order []string) []Tool {
 	return ordered
 }
 
+// AllTools in enabled_tools selects every installable tool.
+const AllTools = "all"
+
+// ConfigVersion marks configs in which an empty enabled_tools means "none".
+// Configs without it come from versions that read an empty list as "all".
+const ConfigVersion = 2
+
+// ConfiguredTools returns the enabled_tools setting. It is [AllTools] when the
+// setting is absent, or empty in a config older than ConfigVersion.
+func ConfiguredTools() []string {
+	if !viper.IsSet("enabled_tools") {
+		return []string{AllTools}
+	}
+	enabled := viper.GetStringSlice("enabled_tools")
+	if len(splitToolNames(enabled)) == 0 && viper.GetInt("config_version") < ConfigVersion {
+		return []string{AllTools}
+	}
+	return enabled
+}
+
+// AllToolsEnabled reports whether an enabled_tools value selects every
+// installable tool.
+func AllToolsEnabled(enabled []string) bool {
+	for _, name := range splitToolNames(enabled) {
+		if strings.EqualFold(name, AllTools) {
+			return true
+		}
+	}
+	return false
+}
+
 // GetFilteredTools returns the subset of ordered that is listed in enabled,
 // preserving the ordered list's sequence. agent_order is the documented
 // execution priority (the settings UI reorders it with arrow controls), so
@@ -240,10 +277,10 @@ func GetOrderedTools(order []string) []Tool {
 // diverge — e.g. after `config set tools`, which rewrites enabled_tools in
 // typed order while leaving agent_order alone.
 func GetFilteredTools(enabled []string, ordered []Tool) []Tool {
-	enabledNames := splitToolNames(enabled)
-	if len(enabledNames) == 0 {
+	if AllToolsEnabled(enabled) {
 		return ordered
 	}
+	enabledNames := splitToolNames(enabled)
 	result := make([]Tool, 0, len(enabledNames))
 	seen := make(map[string]bool, len(enabledNames))
 	for _, t := range ordered {

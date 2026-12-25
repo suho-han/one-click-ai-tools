@@ -116,7 +116,8 @@ oct usage --format waybar --from-snapshot   # 라이브 fetch 대신 마지막 o
 
 `--from-snapshot`은 `~/.oct/state/usage-latest.json`(`oct monitor`가 매 사이클
 기록)을 읽으므로, 상태바가 짧은 폴링 간격으로 재실행해도 프로바이더 전체
-fan-out이 발생하지 않습니다. waybar/polybar/swiftbar와 `--compact`는 모두
+fan-out이 발생하지 않습니다. 한 시간이 넘은 스냅샷은 거부하며
+`--snapshot-max-age`로 바꿀 수 있습니다(`0`은 제한 없음). waybar/polybar/swiftbar와 `--compact`는 모두
 remaining 기준으로 표시합니다.
 
 설정 파일을 직접 쓰지 않고 스니펫/플러그인을 생성할 수도 있습니다:
@@ -159,7 +160,7 @@ oct monitor --once --sort-by used --desc --top 5 --compact
 oct alert
 
 # CLI로 세부 조정
-oct alert config show
+oct alert config show            # 스크립트용은 --json
 oct alert config set enabled true
 oct alert config set threshold_percent 85
 oct alert config set quiet 2h
@@ -186,7 +187,7 @@ oct session-refresh --dry-run                                       # 토큰 소
 - <img src="images/logos/codex.svg" width="18" height="18" alt=""> **OpenAI Codex** (`@openai/codex`)
 - <img src="images/logos/antigravity.svg" width="18" height="18" alt=""> **Antigravity CLI** (공식 인스톨러, binary: `agy`)
 - <img src="images/logos/copilot.svg" width="18" height="18" alt=""> **GitHub Copilot** (`@github/copilot`)
-- <img src="images/logos/cursor.svg" width="18" height="18" alt=""> **Cursor CLI** (공식 `agent` 설치 흐름, `cursor.com/install`)
+- <img src="images/logos/cursor.svg" width="18" height="18" alt=""> **Cursor CLI** (설치돼 있으면 `cursor-agent update`, 없으면 공식 설치 스크립트 `cursor.com/install`)
 - <img src="images/logos/opencode.svg" width="18" height="18" alt=""> **OpenCode** (`opencode-ai`)
 - <img src="images/logos/kimi.svg" width="18" height="18" alt=""> **Kimi Code** (`@moonshot-ai/kimi-code`, binary: `kimi`) — (experimental)
 - <img src="images/logos/qwen.svg" width="18" height="18" alt=""> **Qwen Code** (`@qwen-code/qwen-code`, binary: `qwen`) — (experimental)
@@ -194,7 +195,7 @@ oct session-refresh --dry-run                                       # 토큰 소
 
 ### 👀 사용량 전용 프로바이더 (설치 대상 아님, opt-in)
 
-설치/업데이트 대상 CLI는 아니지만 사용량 조회만 지원합니다. `agent_order` 또는 `enabled_tools`에 이름을 넣으면 표에 나타납니다 (예: `oct config set tools zai`).
+설치/업데이트 대상 CLI는 아니지만 사용량 조회만 지원합니다. `agent_order` 또는 `enabled_tools`에 이름을 넣으면 표에 나타납니다 (예: `oct config set tools zai`). `oct config set tools none`은 모두 끄고 `all`은 모두 켭니다.
 
 - <img src="images/logos/zai.svg" width="18" height="18" alt=""> **Z.ai (GLM Coding Plan)** — `ZAI_API_KEY` / `ZHIPU_API_KEY`, 또는 opencode `zai-coding-plan` 로그인 — (experimental)
 - <img src="images/logos/deepseek.svg" width="18" height="18" alt=""> **DeepSeek** — `DEEPSEEK_API_KEY` — (experimental)
@@ -247,8 +248,9 @@ Settings는 Providers(도구 선택·업데이트), Display(외형·사용량 �
 | `cargo` | `cargo:` package prefix 또는 cargo bin path | `cargo install <crate> --locked` | explicit package override |
 | `go-install` | `go:` package prefix 또는 `go env GOPATH` bin path | `go install <package>@latest` | explicit package override |
 | `pip` | `pip:` package prefix 또는 `python3 -m site --user-base` bin path | `python3 -m pip install --upgrade <package>` | explicit package override |
-| `cursor-agent` | tool identity (`cursor-agent` / `cursor` / `agent`) | `curl https://cursor.com/install -fsS \| bash` | Cursor CLI |
-| `antigravity-installer` | tool identity (`agy` / `antigravity`, legacy `gemini*`) | `curl -fsSL https://antigravity.google/cli/install.sh \| bash` | Antigravity CLI |
+| `cursor-native` | `PATH`의 `cursor-agent`에 `update` subcommand가 있을 때 | `cursor-agent update` | 설치된 Cursor CLI |
+| `cursor-agent` | tool identity (`cursor-agent` / `cursor` / `agent`) | `curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsS https://cursor.com/install \| bash` | 설치되지 않은 Cursor CLI |
+| `antigravity-installer` | tool identity (`agy` / `antigravity`, legacy `gemini*`) | `curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL https://antigravity.google/cli/install.sh \| bash` | Antigravity CLI |
 
 이 built-in support matrix는 `internal/update/manager_test.go`에서 회귀 테스트로 고정합니다.
 

@@ -92,20 +92,14 @@ func FetchCodexUsageForHome(ctx context.Context, home string, provider string) U
 
 	codexHome, ok := resolveCodexHome(home)
 	if !ok {
-		result.Status = "ok"
-		result.Used = "0"
-		result.Message = "Codex home unavailable"
-		return result
+		return noData(result, "Codex home unavailable")
 	}
 	sessionDir := filepath.Join(codexHome, "sessions")
 
 	logFiles, err := collectCodexLogFiles(sessionDir)
 
 	if err != nil || len(logFiles) == 0 {
-		result.Status = "ok"
-		result.Used = "0"
-		result.Message = "No .jsonl session logs found in " + filepath.Join(codexHome, "sessions")
-		return result
+		return noData(result, "No .jsonl session logs found in "+filepath.Join(codexHome, "sessions"))
 	}
 
 	// collectCodexLogFiles returns names sorted by timestamp, so the latest
@@ -115,21 +109,15 @@ func FetchCodexUsageForHome(ctx context.Context, home string, provider string) U
 	// The persisted scan cache resumes at the previous offset, so an
 	// unchanged log is not reopened and a grown log only parses appended
 	// token_count events.
-	lastWeeklyPercent, lastPrimaryPercent, scanErr := scanCodexLatestLog(latestLog)
+	limits, scanErr := scanCodexLatestLog(latestLog)
+	lastWeeklyPercent, lastPrimaryPercent := limits.current(time.Now())
 	if scanErr != nil && lastWeeklyPercent == "" && lastPrimaryPercent == "" {
 		result.Message = fmt.Sprintf("Failed to scan latest log: %v", scanErr)
 		return result
 	}
 
 	if lastWeeklyPercent == "" && lastPrimaryPercent == "" {
-		result.Status = "ok"
-		result.Used = "0"
-		if scanErr != nil {
-			result.Message = fmt.Sprintf("Failed to scan latest log: %v", scanErr)
-		} else {
-			result.Message = "No usage metrics found in latest session log"
-		}
-		return result
+		return noData(result, "No usage metrics found in latest session log")
 	}
 
 	result.Status = "ok"
@@ -211,13 +199,13 @@ type codexBackendRateLimitWindow struct {
 // endpoint override — stays silent, since local logs are the expected
 // source for that setup.
 func fetchCodexBackendUsage(ctx context.Context, base UsageResult, home string) (UsageResult, string, bool) {
-	endpoint := strings.TrimSpace(os.Getenv("OCT_CODEX_USAGE_ENDPOINT"))
+	endpoint := endpointOverride("OCT_CODEX_USAGE_ENDPOINT")
 	if endpoint == "" {
 		endpoint = "https://chatgpt.com/backend-api/wham/usage"
 	}
 
 	auth, hasAuth := readCodexBackendAuthFromHome(home)
-	if !hasAuth && os.Getenv("OCT_CODEX_USAGE_ENDPOINT") == "" {
+	if !hasAuth && endpointOverride("OCT_CODEX_USAGE_ENDPOINT") == "" {
 		return base, "", false
 	}
 
@@ -287,8 +275,7 @@ func fetchCodexBackendUsage(ctx context.Context, base UsageResult, home string) 
 		if strings.TrimSpace(payload.PlanType) == "" {
 			return base, "no windows reported", false
 		}
-		result.Used = "0"
-		result.Message = "Usage fetched from Codex backend API (no rate-limit window reported)"
+		result = noData(result, "Codex backend API reported no rate-limit window")
 	}
 
 	if osDebugEnabled() {

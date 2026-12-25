@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/spf13/viper"
+	"github.com/suho-han/one-click-ai-tools/internal/feedback"
 )
 
 // TokenProvider describes the providers whose credentials oct can register.
@@ -93,6 +94,86 @@ func resolveLocalTokenCredential(provider string) (string, string) {
 		}
 	}
 	return "", ""
+}
+
+// maskProviderCredentials wraps the token providers' fetchers so that no result
+// carries the credential they used: error bodies and transport messages can
+// echo it, and results reach JSON output, snapshots and the menubar.
+func maskProviderCredentials(list []Provider) []Provider {
+	token := make(map[string]bool)
+	for _, p := range TokenProviders() {
+		token[p.Name] = true
+	}
+	for i := range list {
+		name, fetch, fetchForAccount := list[i].Name, list[i].Fetch, list[i].FetchForAccount
+		if !token[name] {
+			// These sign in through a CLI, so the exact secret is unknown here:
+			// redact by shape instead.
+			list[i].Fetch = redactedFetch(fetch)
+			if fetchForAccount != nil {
+				list[i].FetchForAccount = func(ctx context.Context, account Account) UsageResult {
+					return redactResult(fetchForAccount(ctx, account))
+				}
+			}
+			continue
+		}
+		list[i].Fetch = func(ctx context.Context) UsageResult {
+			return fetchMasked(ctx, fetch, func() string {
+				key, _ := resolveLocalTokenCredential(name)
+				return key
+			})
+		}
+		if fetchForAccount == nil {
+			continue
+		}
+		list[i].FetchForAccount = func(ctx context.Context, account Account) UsageResult {
+			return fetchMasked(ctx, func(ctx context.Context) UsageResult { return fetchForAccount(ctx, account) }, func() string {
+				return accountTokenCredential(name, account.Home)
+			})
+		}
+	}
+	return list
+}
+
+func redactedFetch(fetch func(context.Context) UsageResult) func(context.Context) UsageResult {
+	return func(ctx context.Context) UsageResult { return redactResult(fetch(ctx)) }
+}
+
+var secretRedactor = feedback.NewRedactor("")
+
+func redactResult(result UsageResult) UsageResult {
+	result.Message = secretRedactor.Redact(result.Message)
+	result.SourceDetail = secretRedactor.Redact(result.SourceDetail)
+	result.Plan = secretRedactor.Redact(result.Plan)
+	return result
+}
+
+// accountTokenCredential mirrors the key resolution of an account row's fetcher.
+func accountTokenCredential(provider, home string) string {
+	var key string
+	switch provider {
+	case "kimi":
+		key, _, _ = resolveKimiTokenForHome(home)
+	case "grok":
+		key, _ = resolveGrokTokenForHome(home)
+	}
+	return key
+}
+
+// fetchMasked resolves the credential on both sides of the fetch, so one that
+// is rotated while the request is in flight is still masked.
+func fetchMasked(ctx context.Context, fetch func(context.Context) UsageResult, credential func() string) UsageResult {
+	before := credential()
+	result := fetch(ctx)
+	for _, key := range []string{before, credential()} {
+		// Header values are trimmed on the wire, so an echo may be too.
+		for _, value := range []string{key, strings.TrimSpace(key)} {
+			result.Message = redactCredentialMessage(result.Message, value)
+			result.SourceDetail = redactCredentialMessage(result.SourceDetail, value)
+			result.Plan = redactCredentialMessage(result.Plan, value)
+		}
+	}
+	return result
 }
 
 // MaskCredential exposes at most four trailing characters of long credentials.
@@ -182,13 +263,32 @@ func TestTokenCredential(ctx context.Context, provider string) CredentialTestRes
 	return out
 }
 
+// minCutCredentialPrefix is the shortest cut-off credential that is masked;
+// shorter prefixes would also match ordinary text.
+const minCutCredentialPrefix = 6
+
+// truncationMarker is what netclient appends to a shortened response body.
+const truncationMarker = "..."
+
 func redactCredentialMessage(message, key string) string {
 	if key == "" {
 		return message
 	}
 	encoded, _ := json.Marshal(key)
-	for _, value := range []string{key, url.QueryEscape(key), url.PathEscape(key), string(encoded[1 : len(encoded)-1])} {
+	forms := []string{key, url.QueryEscape(key), url.PathEscape(key), string(encoded[1 : len(encoded)-1])}
+	for _, value := range forms {
 		message = strings.ReplaceAll(message, value, "[redacted]")
+	}
+	// A body truncated before it got here can hold only the start of the key,
+	// right before the marker or at the very end. Longest prefix goes first.
+	for _, value := range forms {
+		for n := len(value) - 1; n >= minCutCredentialPrefix; n-- {
+			prefix := value[:n]
+			message = strings.ReplaceAll(message, prefix+truncationMarker, "[redacted]"+truncationMarker)
+			if strings.HasSuffix(message, prefix) {
+				message = strings.TrimSuffix(message, prefix) + "[redacted]"
+			}
+		}
 	}
 	return message
 }

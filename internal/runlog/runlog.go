@@ -79,9 +79,10 @@ func Append(home string, e Entry) error {
 	if home == "" {
 		return errors.New("runlog: empty home directory")
 	}
-	if err := os.MkdirAll(Dir(home), 0o755); err != nil {
+	if err := os.MkdirAll(Dir(home), 0o700); err != nil {
 		return err
 	}
+	tightenDir(Dir(home))
 	path := Path(home)
 	if info, err := os.Stat(path); err == nil && info.Size() >= MaxBytes {
 		// Windows cannot rename over an existing file.
@@ -103,6 +104,19 @@ func Append(home string, e Entry) error {
 		return werr
 	}
 	return cerr
+}
+
+// tightenDir removes group and other access from a log directory created by
+// an earlier version or another writer. It is best-effort so it never blocks
+// logging, and leaves a symlinked directory's target alone. Windows does not
+// report Unix permission bits.
+func tightenDir(dir string) {
+	if runtime.GOOS == "windows" {
+		return
+	}
+	if info, err := os.Lstat(dir); err == nil && info.IsDir() && info.Mode().Perm()&0o077 != 0 {
+		_ = os.Chmod(dir, 0o700)
+	}
 }
 
 func truncateUTF8(s string, max int) string {

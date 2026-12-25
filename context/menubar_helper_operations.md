@@ -6,8 +6,28 @@ This document records the operational workflow for building, installing, diagnos
 
 Use this guide when you need to:
 - build and install the Swift helper on a macOS development machine
-- verify helper resolution priority for repo-local builds vs standalone `oct` binaries
+- verify helper resolution for installed helpers and, with the dev switch, repo-local builds
 - validate the helper flow over SSH on a remote macOS host
+
+## Helper resolution order
+
+Updated: 2026-12-24
+
+1. `OCT_MENUBAR_HELPER_PATH` (explicit override)
+2. next to the running `oct` executable
+3. install locations: `PATH` directories, then `~/.local/bin`
+
+The working directory and its parents are not searched: where `oct` runs does
+not choose the helper. To run a source-tree build,
+set `OCT_MENUBAR_DEV=1` on the single command; do not export it from a shell
+profile. On the stable track it adds `macos/OctMenubar/.build/{debug,release}`
+(from the working directory or the `oct` executable, up to 5 parents) ahead of 2,
+and `swift run` as the last resort. The beta track ignores it.
+
+Launch-at-login only ever registers an installed helper: source-tree and relative
+paths are refused even with the switch or the override. If a helper is installed,
+bare `OCT_MENUBAR_DEV=1 oct menubar` therefore registers and starts that one; use
+`OCT_MENUBAR_DEV=1 oct menubar --daemon` to run the source-tree build instead.
 
 ## Usage refresh rate
 
@@ -44,20 +64,24 @@ or `OCT_UPDATE_NO_MENUBAR_RESTART=1`. When the menubar itself launched the updat
 (`OCT_TELEMETRY_SOURCE=menubar`), the CLI stays out of the way and the helper's own
 Restart/Later dialog handles it.
 
+`oct menubar daemon disable` unloads the login item, which also stops the menubar
+that launchd started from it. `--keep-running` only unregisters it; the Settings
+toggle uses that, because it runs inside that menubar.
+
 ## Expected behavior
 
 The status item shows icons only. The title mode defaults to `oct`, the icon of
 the most-used provider. To show one icon per provider instead, run:
 
 ```bash
-oct config menubar-title-mode compact
+oct config set menubar-title-mode compact
 ```
 
-Use `oct config menubar-title-mode oct` to go back to the single icon.
+Use `oct config set menubar-title-mode oct` to go back to the single icon.
 
 ### 1. Before helper installation
 
-Example `oct menubar doctor` result:
+Example `OCT_MENUBAR_DEV=1 oct menubar doctor` result:
 - `launch mode: swift-package`
 - helper not found
 - helper project detected at `macos/OctMenubar`
@@ -65,13 +89,13 @@ Example `oct menubar doctor` result:
 Meaning:
 - the Swift helper has not been built/installed yet, but the command can run the Swift package source directly and open the new popover UI
 
-If the Swift toolchain or helper project is unavailable, `launch mode: legacy-fallback` still uses the legacy NSMenu path.
+Without the switch, or if the Swift toolchain or helper project is unavailable, `launch mode: legacy-fallback` still uses the legacy NSMenu path.
 
 ### 2. Immediately after repo-local build
 
 ```bash
 oct menubar build-helper
-oct menubar doctor
+OCT_MENUBAR_DEV=1 oct menubar doctor
 ```
 
 Expected result:
@@ -81,7 +105,7 @@ Expected result:
 - helper path resolves to the worktree build artifact
 
 Meaning:
-- during development, the repo-local build artifact should be preferred even before installation
+- with the dev switch, the repo-local build artifact is preferred even over an installed helper
 
 ### 3. After install
 
@@ -159,7 +183,7 @@ Example fresh workspace:
 Recommended sequence:
 1. upload and unpack the current worktree into a remote temp directory
 2. `go build -o oct .`
-3. `./oct menubar doctor`
+3. `OCT_MENUBAR_DEV=1 ./oct menubar doctor`
 4. `./oct menubar build-helper`
 5. `./oct menubar install-helper`
 6. `./oct menubar doctor`
@@ -175,7 +199,7 @@ Confirmed on the remote macOS host:
 - same-worktree `doctor` chose the build artifact as helper path
 - standalone `doctor` chose the installed helper as helper path
 
-This confirms both cases:
+This confirmed both cases (before 2026-12-24, when dev-worktree-first was still the default):
 - dev-worktree-first resolution
 - installed-helper fallback resolution
 

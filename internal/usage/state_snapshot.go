@@ -38,6 +38,13 @@ func SaveSnapshot(path string, results []UsageResult, now time.Time) error {
 	return fsutil.WriteFileAtomic(path, b, 0600)
 }
 
+// Age is how long ago the snapshot was captured; ok is false when it does not
+// say.
+func (s UsageSnapshot) Age(now time.Time) (age time.Duration, ok bool) {
+	captured, err := time.Parse(time.RFC3339, s.CapturedAt)
+	return now.Sub(captured), err == nil
+}
+
 // LoadSnapshot reads a snapshot previously written by SaveSnapshot (oct
 // monitor writes one every cycle). It exists so cheap pollers -- statusbar
 // renderers, tray widgets -- can consume the snapshot instead of triggering

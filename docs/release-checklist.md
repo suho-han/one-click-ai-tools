@@ -18,13 +18,15 @@
 - GitHub Release
   - `bash scripts/release-package.sh vX.Y.Z`
   - 또는 `bash scripts/release-package.sh auto` — 마지막 릴리스 태그 이후 커밋 메시지(Conventional Commits)로 버전을 자동 계산. 규칙/근거는 AGENTS.md "Automatic version bump" 참고. `bash scripts/next-version.sh` 단독 실행으로 미리보기 가능.
+  - 베타: `bash scripts/release-package.sh beta` — 다음 버전의 prerelease 번호를 자동 계산 (`v0.1.13` 다음은 `v0.1.14-beta.1`). 이미 나온 버전에 `-beta.N`을 붙이면 그 버전보다 낮게 정렬되어 아무에게도 제공되지 않으므로 쓰지 않습니다.
 
 동작:
 - `cmd/root.go` 버전 갱신
+- stable 릴리스면 `CHANGELOG.md`의 `Unreleased` 내용을 해당 버전 섹션으로 이동 (`scripts/cut_changelog.py`, 비어 있으면 중단)
 - release commit/tag 생성
 - `verify-release-integrity.sh` 실행
 - `go test ./...`
-- `git push --follow-tags`
+- `git push --atomic origin <branch> <tag>` (branch와 tag를 함께 push, 한쪽이 거부되면 둘 다 안 올라감)
 - GitHub Actions `goreleaser` workflow 완료 대기
 - GitHub Release asset 목록 확인
 
@@ -77,7 +79,7 @@ sign`은 최신 gh CLI에서 제거되어 액션으로 서명합니다). attesta
 | Tool | expected install manager | notes |
 | --- | --- | --- |
 | Claude Code | `npm` fallback or detected `brew`/`pnpm`/`yarn` | provenance-first detection 우선 |
-| Cursor CLI | `cursor-agent` | 공식 installer 고정 |
+| Cursor CLI | `cursor-native` (설치됨) 또는 `cursor-agent` (미설치) | 설치돼 있으면 `cursor-agent update`, 없으면 공식 installer |
 | OpenCode | `npm` fallback or detected `brew`/`pnpm`/`yarn` | provenance-first detection 우선 |
 | OpenAI Codex | `npm` fallback or detected `brew`/`pnpm`/`yarn` | provenance-first detection 우선 |
 | Antigravity CLI (`agy`) | `antigravity-installer` | `curl -fsSL https://antigravity.google/cli/install.sh | bash` |

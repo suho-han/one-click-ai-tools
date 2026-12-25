@@ -21,7 +21,12 @@ directly with the `oct` CLI.
 
 While the initial configuration loads, a progress indicator appears in the
 center of the Settings window. After loading, the success message fades out
-after five seconds; errors remain visible.
+after five seconds; errors remain visible. Messages appear below the tab content,
+so they stay in view while it scrolls.
+
+Closing the window keeps unsaved edits. When it opens again, settings you did not
+touch follow the config file and your edits stay on top. A provider update keeps
+running without the window, and its result shows when you open it again.
 
 ## Providers
 
@@ -32,7 +37,8 @@ npm link work on their own without toggling.
 An enabled provider also shows the remaining share of every usage window from the
 latest refresh (`Week` is the 7-day window), with the reset time on hover, and
 one group per account when several accounts are configured. Without usage data
-the tile shows the provider's status message.
+the tile shows the provider's status message. With no provider selected oct shows
+no usage.
 
 ## Display
 
@@ -64,10 +70,15 @@ Alerts exposes only safe global settings. Use `oct alert config ...` and
 `oct alert snooze ...` for provider-specific thresholds or snooze controls.
 
 Alert threshold sliders select 5% steps from 5% through 95%, then 99%. Select
-"Use the same threshold for 5h, 7d, and 1m" to apply one Alert threshold to all
+"Use the same threshold for the 5-hour, weekly and monthly windows" to apply one Alert threshold to all
 three windows; deselect it to edit only the three window-specific sliders. The
 checkbox choice persists across launches, but resets if an external
 configuration introduces divergent window values.
+
+## Automation
+
+A schedule that is on but looks broken shows why and what to do. **Launch at
+login** applies immediately; turning it off leaves the running app open.
 
 ## Accounts
 
@@ -85,7 +96,7 @@ and grok; unsaved rows enable reconnect only after Save.
 
 About shows the running menubar app version and links to the GitHub repository
 and sponsorship page. "Automatically check for updates" checks the same release
-channel as the CLI (stable or beta) every hour. "Check for updates" runs the
+channel as the CLI (stable or beta) every 6 hours. "Check for updates" runs the
 same check immediately and shows whether the app is current, has a newer
 release, or failed to check. With "Automatically install updates" off, use the
 update button to install an available release.

@@ -70,7 +70,7 @@ func RunVersionCheck(ctx context.Context, opts ...Options) error {
 	}
 	for i, plan := range plans {
 		latestVersion, latestKnown := latest[plan.Tool.BinaryName]
-		outdated := VersionIsNewer(plan.VersionBefore, latestVersion)
+		outdated := toolVersionIsNewer(plan.VersionBefore, latestVersion)
 		emit.toolCheck(plan, latestVersion, latestKnown, outdated)
 		if !config.JSON {
 			fmt.Fprintf(out, "[%d/%d] %s\n", i+1, len(plans), formatCheckLine(plan, latestVersion, latestKnown, outdated))
@@ -140,7 +140,7 @@ type brewOutdatedJSON struct {
 // formula/cask name to its available version. A nil map means the probe
 // could not run or parse — brew-managed tools then report latest unknown.
 func brewOutdatedVersions(ctx context.Context) map[string]string {
-	out, err := commandContextWithEnv(ctx, "brew", "outdated", "--json=v2").Output()
+	out, err := probeOutput(commandContextWithEnv(ctx, "brew", "outdated", "--json=v2"))
 	if err != nil {
 		return nil
 	}
@@ -160,6 +160,10 @@ func brewOutdatedVersions(ctx context.Context) map[string]string {
 
 type npmOutdatedEntry struct {
 	Latest string `json:"latest"`
+	// Set only in the error object npm prints as {"error":{...}} on E404,
+	// ENOTFOUND and the like.
+	Code    string `json:"code"`
+	Summary string `json:"summary"`
 }
 
 // npmOutdatedGlobalVersions runs `npm outdated --global --json` once and maps
@@ -167,12 +171,16 @@ type npmOutdatedEntry struct {
 // so the exit code alone is not an error; a nil map means the probe could not
 // run or parse and callers fall back to per-package lookups.
 func npmOutdatedGlobalVersions(ctx context.Context) map[string]string {
-	out, err := commandContextWithEnv(ctx, "npm", "outdated", "--global", "--json").Output()
+	out, err := probeOutput(commandContextWithEnv(ctx, "npm", "outdated", "--global", "--json"))
 	if out == nil && err != nil {
 		return nil
 	}
 	var parsed map[string]npmOutdatedEntry
 	if err := json.Unmarshal(out, &parsed); err != nil {
+		return nil
+	}
+	// "error" is also a real package name; only its entry carries "latest".
+	if e, ok := parsed["error"]; ok && e.Latest == "" && (e.Code != "" || e.Summary != "") {
 		return nil
 	}
 	versions := make(map[string]string, len(parsed))
@@ -200,11 +208,47 @@ func registryLatestVersion(ctx context.Context, manager Manager, pkg string) str
 	if manager.missingBinary() != "" {
 		return ""
 	}
-	out, err := commandContextWithEnv(ctx, probe, args...).Output()
+	out, err := probeOutput(commandContextWithEnv(ctx, probe, args...))
 	if err != nil {
 		return ""
 	}
 	return firstNonEmptyLine(string(out))
+}
+
+// toolVersionIsNewer is VersionIsNewer for the strings tools and package
+// managers actually report: an installed version inside other words
+// ("codex-cli 0.50.0") and Homebrew's "_N" revision suffix.
+func toolVersionIsNewer(installed, latest string) bool {
+	a, aRevision := splitRevision(versionWord(installed))
+	b, bRevision := splitRevision(strings.TrimSpace(latest))
+	if VersionIsNewer(a, b) {
+		return true
+	}
+	_, _, _, aOK := parseComparableVersion(a)
+	_, _, _, bOK := parseComparableVersion(b)
+	return aOK && bOK && !VersionIsNewer(b, a) && aRevision < bRevision
+}
+
+// versionWord picks the dotted version out of a --version line. A line without
+// one is returned as is, so it stays unparseable.
+func versionWord(line string) string {
+	for _, field := range strings.Fields(line) {
+		field = strings.TrimRight(strings.Trim(field, "(),;:"), ".")
+		digits := strings.TrimPrefix(field, "v")
+		if digits != "" && digits[0] >= '0' && digits[0] <= '9' && strings.Contains(digits, ".") {
+			return field
+		}
+	}
+	return strings.TrimSpace(line)
+}
+
+func splitRevision(version string) (string, int) {
+	if base, suffix, found := strings.Cut(version, "_"); found {
+		if revision, err := strconv.Atoi(suffix); err == nil && revision >= 0 {
+			return base, revision
+		}
+	}
+	return version, 0
 }
 
 // VersionIsNewer compares numeric components, then SemVer prerelease

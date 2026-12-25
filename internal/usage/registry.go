@@ -5,7 +5,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/spf13/viper"
 	"github.com/suho-han/one-click-ai-tools/internal/update"
 )
 
@@ -56,7 +55,7 @@ type Provider struct {
 
 // providers is the single source of truth for provider identity. Order also
 // defines the default provider order (SelectedTools fallback).
-var providers = []Provider{
+var providers = maskProviderCredentials([]Provider{
 	{
 		Name:               "agy",
 		Aliases:            []string{"antigravity", "gemini"},
@@ -208,7 +207,7 @@ var providers = []Provider{
 			return describeGrokCredentialForHome(account.Home)
 		},
 	},
-}
+})
 
 // providerFetchers maps binary names and aliases to fetchers. Package-level
 // var so tests can substitute fetchers wholesale.
@@ -321,11 +320,7 @@ func AlertProviderNames() []string {
 			names = append(names, p.Name)
 		}
 	}
-	source := viper.GetStringSlice("enabled_tools")
-	if len(source) == 0 {
-		source = viper.GetStringSlice("agent_order")
-	}
-	for _, entry := range source {
+	for _, entry := range standaloneSource() {
 		for _, part := range strings.Split(strings.ToLower(entry), ",") {
 			part = strings.TrimSpace(part)
 			if part == "" {

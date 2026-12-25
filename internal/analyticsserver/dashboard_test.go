@@ -69,6 +69,7 @@ func TestDashboardMetricsAndRetentionWithoutLogin(t *testing.T) {
 	request := func(path string) *httptest.ResponseRecorder {
 		t.Helper()
 		r := httptest.NewRequest(http.MethodGet, path, nil)
+		r.Host = "box.example.ts.net"
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, r)
 		for _, header := range []string{"Cache-Control", "Referrer-Policy", "Content-Security-Policy"} {
@@ -172,6 +173,7 @@ func TestClearUsageRecordsRequiresConfirmationAndPreservesFeedback(t *testing.T)
 			body = form.Encode()
 		}
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		r.Host = "box.example.ts.net"
 		if method == http.MethodPost {
 			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		}
@@ -262,6 +264,7 @@ func TestClearUsageRecordsInRange(t *testing.T) {
 	request := func(method, query string, form url.Values) *httptest.ResponseRecorder {
 		t.Helper()
 		r := httptest.NewRequest(method, "/oct-analytics"+query, strings.NewReader(form.Encode()))
+		r.Host = "box.example.ts.net"
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, r)
@@ -309,5 +312,21 @@ func TestClearUsageRecordsInRange(t *testing.T) {
 		restored.Version != "1.0.0" || restored.LastSeen != start.Add(-time.Second).Format(time.RFC3339) ||
 		restored.Tag != "owner" || restored.Device != "Unknown" || restored.Providers != "not specified" {
 		t.Fatalf("incorrect surviving installation observations: %#v", data.Installations)
+	}
+}
+
+func TestDashboardAcceptsOnlyPrivateHosts(t *testing.T) {
+	s, _ := newService(t)
+	for host, want := range map[string]int{
+		"localhost:8844": 200, "127.0.0.1:8844": 200, "[::1]:8844": 200, "box.example.ts.net": 200, "Box.Example.ts.net.:8444": 200,
+		"example.com": 421, "ts.net.example.com": 421, "192.0.2.1:8844": 421, "": 421,
+	} {
+		r := httptest.NewRequest(http.MethodGet, "/oct-analytics", nil)
+		r.Host = host
+		w := httptest.NewRecorder()
+		s.DashboardHandler().ServeHTTP(w, r)
+		if w.Code != want {
+			t.Errorf("host %q: %d, want %d", host, w.Code, want)
+		}
 	}
 }

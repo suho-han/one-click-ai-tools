@@ -72,6 +72,9 @@ func runStubProcess() int {
 			case "json0":
 				fmt.Println(`{}`)
 				return 0
+			case "jsonerr":
+				fmt.Println(`{"error":{"code":"ENOTFOUND","summary":"request to registry failed","detail":""}}`)
+				return 1
 			default:
 				return 1
 			}
@@ -94,6 +97,10 @@ func runStubProcess() int {
 		}
 	case "agy":
 		if len(args) > 0 && args[0] == "update" {
+			if message := os.Getenv("OCT_UPDATE_TEST_INSTALL_ERROR"); message != "" {
+				fmt.Println(message)
+				return 1
+			}
 			fmt.Println("agy updated")
 			return 0
 		}

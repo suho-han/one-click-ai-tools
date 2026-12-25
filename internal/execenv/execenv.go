@@ -2,12 +2,18 @@ package execenv
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 )
+
+// DefaultWaitDelay is how long a wait goes on for output after the process
+// itself is gone but a descendant still holds its stdout or stderr.
+const DefaultWaitDelay = time.Second
 
 func Environ() []string {
 	return WithPathEnv(os.Environ(), BuildPATH(os.Getenv("PATH")))
@@ -72,11 +78,36 @@ func Command(name string, args ...string) *exec.Cmd {
 	return cmd
 }
 
+// CommandContext returns a command whose wait ends within DefaultWaitDelay of
+// ctx killing it, even if a descendant keeps the output pipes open.
+//
+// A child that exits by itself is still waited on until its pipes close:
+// WaitDelay set up front would report exec.ErrWaitDelay for a successful exit,
+// which callers that treat any error as failure would misread. Callers that
+// handle it set WaitDelay themselves and pass the error to IgnoreWaitDelay.
 func CommandContext(ctx context.Context, name string, args ...string) *exec.Cmd {
 	resolved := ResolveExecutable(name)
 	cmd := exec.CommandContext(ctx, resolved, args...)
 	cmd.Env = Environ()
+	kill := cmd.Cancel
+	cmd.Cancel = func() error {
+		// os/exec reads WaitDelay after Cancel returns.
+		if cmd.WaitDelay == 0 {
+			cmd.WaitDelay = DefaultWaitDelay
+		}
+		return kill()
+	}
 	return cmd
+}
+
+// IgnoreWaitDelay clears the exec.ErrWaitDelay that a finished cmd reports when
+// it exited successfully but a descendant kept its output open. The output
+// captured up to then is valid.
+func IgnoreWaitDelay(cmd *exec.Cmd, err error) error {
+	if errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState != nil && cmd.ProcessState.Success() {
+		return nil
+	}
+	return err
 }
 
 func ResolveExecutable(name string) string {
@@ -97,7 +128,8 @@ func LookPath(name string) (string, error) {
 	pathValue := BuildPATH(os.Getenv("PATH"))
 	for _, dir := range strings.Split(pathValue, string(os.PathListSeparator)) {
 		dir = strings.TrimSpace(dir)
-		if dir == "" {
+		// A relative entry would search the working directory.
+		if !filepath.IsAbs(dir) {
 			continue
 		}
 		candidate := filepath.Join(dir, name)

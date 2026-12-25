@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"text/template"
 )
@@ -199,6 +200,79 @@ func (m *MacOS) Status(task Task) (string, error) {
 		return "enabled", nil
 	}
 	return "disabled", nil
+}
+
+// launchAgentProblem reports why an installed agent cannot be working: its
+// program is gone, or its last run failed. Best effort: anything that cannot be
+// determined is not reported.
+func launchAgentProblem(label string, plist []byte) string {
+	// A bare name (see resolveBinaryPath) is looked up by launchd, not here.
+	if program := plistProgram(plist); filepath.IsAbs(program) {
+		if _, err := os.Stat(program); os.IsNotExist(err) {
+			return "program not found: " + program
+		}
+	}
+	status, ok := launchctlLastExitStatus(label)
+	if !ok || status == 0 {
+		return ""
+	}
+	// launchd reports the raw wait status: signal in the low bits, exit code above.
+	if signal := status & 0x7f; signal != 0 {
+		return fmt.Sprintf("last run was terminated by signal %d", signal)
+	}
+	return fmt.Sprintf("last run exited with status %d", status>>8)
+}
+
+// plistProgram returns the executable launchd would start: Program if present,
+// otherwise the first of ProgramArguments.
+func plistProgram(data []byte) string {
+	dec := xml.NewDecoder(bytes.NewReader(data))
+	key, firstArg := "", ""
+	for {
+		tok, err := dec.Token()
+		if err != nil {
+			return firstArg
+		}
+		start, ok := tok.(xml.StartElement)
+		if !ok {
+			continue
+		}
+		switch start.Name.Local {
+		case "key":
+			key = readElementCharData(dec)
+		case "string":
+			value := readElementCharData(dec)
+			switch key {
+			case "Program":
+				return value
+			case "ProgramArguments":
+				firstArg = value
+			}
+			key = ""
+		}
+	}
+}
+
+// realLaunchctlLastExitStatus reads LastExitStatus from `launchctl list
+// <label>`; ok is false when the job is not loaded or the field is absent.
+func realLaunchctlLastExitStatus(label string) (int, bool) {
+	out, err := syscmd.Output("launchctl", "list", label)
+	if err != nil {
+		return 0, false
+	}
+	return parseLastExitStatus(string(out))
+}
+
+func parseLastExitStatus(output string) (int, bool) {
+	for _, line := range strings.Split(output, "\n") {
+		key, value, ok := strings.Cut(line, "=")
+		if !ok || strings.TrimSpace(key) != `"LastExitStatus"` {
+			continue
+		}
+		status, err := strconv.Atoi(strings.TrimSuffix(strings.TrimSpace(value), ";"))
+		return status, err == nil
+	}
+	return 0, false
 }
 
 func startIntervalSeconds(interval string) int {

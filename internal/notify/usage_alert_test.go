@@ -556,3 +556,255 @@ func TestPartialNotificationFailureOnlyRetriesFailedWindow(t *testing.T) {
 		t.Fatalf("retry calls=%d err=%v", calls, err)
 	}
 }
+
+// countNotifications swaps the OS notifier for a recorder for one test.
+func countNotifications(t *testing.T) *[]string {
+	t.Helper()
+	old := notifyFn
+	t.Cleanup(func() { notifyFn = old })
+	sent := &[]string{}
+	notifyFn = func(title, message string) error {
+		*sent = append(*sent, message)
+		return nil
+	}
+	return sent
+}
+
+func percentResult(provider, value string) usage.UsageResult {
+	return usage.UsageResult{Provider: provider, Status: "ok", Unit: "percent", Used: value, Buckets: map[string]string{"5h": value}}
+}
+
+func alertStep(t *testing.T, cfg UsageAlertConfig, r usage.UsageResult, now time.Time) {
+	t.Helper()
+	if err := MaybeSendUsageAlerts([]usage.UsageResult{r}, cfg, now); err != nil {
+		t.Fatalf("MaybeSendUsageAlerts failed: %v", err)
+	}
+}
+
+// resultNames pairs the names fetchers report with the registry names the CLI
+// stores snoozes under.
+var resultNames = map[string]string{"claude-code": "claude", "antigravity": "agy", "cursor": "cursor-agent"}
+
+func TestProviderSnoozeAppliesToFetcherResultNames(t *testing.T) {
+	for result, registry := range resultNames {
+		for _, window := range []string{"", "5h"} {
+			// The key forms on disk: registry name (what the CLI writes) and
+			// result name (written by callers that did not canonicalize).
+			for _, stored := range []string{registry, result} {
+				t.Run(result+"/"+stored+"/"+window, func(t *testing.T) {
+					sent := countNotifications(t)
+					now := time.Now()
+					path := filepath.Join(t.TempDir(), "state.json")
+					key := "provider:" + stored
+					if window != "" {
+						key += ":window:" + window
+					}
+					if err := saveState(path, alertState{SnoozedUntil: map[string]time.Time{key: now.Add(time.Hour)}}); err != nil {
+						t.Fatal(err)
+					}
+					alertStep(t, UsageAlertConfig{Enabled: true, StatePath: path}, percentResult(result, "90"), now)
+					if len(*sent) != 0 {
+						t.Fatalf("snooze %q ignored for result %q: %v", key, result, *sent)
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestSetAndClearSnoozeCoverEveryNameForm(t *testing.T) {
+	for result, registry := range resultNames {
+		t.Run(result, func(t *testing.T) {
+			now := time.Now()
+			path := filepath.Join(t.TempDir(), "state.json")
+			legacy := "provider:" + result + ":window:5h"
+			if err := saveState(path, alertState{SnoozedUntil: map[string]time.Time{legacy: now.Add(3 * time.Hour)}}); err != nil {
+				t.Fatal(err)
+			}
+			// Setting again replaces the legacy form instead of leaving it behind.
+			if err := SetSnooze(path, result, "5h", now.Add(time.Hour)); err != nil {
+				t.Fatal(err)
+			}
+			got, err := GetSnooze(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := got["provider:"+registry+":window:5h"]; !ok || len(got) != 1 {
+				t.Fatalf("snoozes = %v, want only the registry-name key", got)
+			}
+
+			// The CLI clears by registry name; that must remove legacy keys too.
+			if err := saveState(path, alertState{SnoozedUntil: map[string]time.Time{legacy: now.Add(time.Hour), "provider:codex": now.Add(time.Hour)}}); err != nil {
+				t.Fatal(err)
+			}
+			if err := ClearSnooze(path, registry, "5h"); err != nil {
+				t.Fatal(err)
+			}
+			got, err = GetSnooze(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := got["provider:codex"]; !ok || len(got) != 1 {
+				t.Fatalf("snoozes = %v, want only provider:codex left", got)
+			}
+		})
+	}
+}
+
+func TestExhaustionAlertsOnceMoreWithinCooldown(t *testing.T) {
+	for result := range resultNames {
+		t.Run(result, func(t *testing.T) {
+			sent := countNotifications(t)
+			cfg := UsageAlertConfig{Enabled: true, StatePath: filepath.Join(t.TempDir(), "state.json")}
+			now := time.Now()
+			alertStep(t, cfg, percentResult(result, "85"), now)
+			alertStep(t, cfg, percentResult(result, "100"), now.Add(10*time.Minute))
+			if len(*sent) != 2 || !strings.Contains((*sent)[1], "[HIGH]") {
+				t.Fatalf("want a second, HIGH alert at 100%%, got %v", *sent)
+			}
+			alertStep(t, cfg, percentResult(result, "100"), now.Add(20*time.Minute))
+			alertStep(t, cfg, percentResult(result, "99"), now.Add(30*time.Minute))
+			alertStep(t, cfg, percentResult(result, "100"), now.Add(40*time.Minute))
+			if len(*sent) != 2 {
+				t.Fatalf("100%% must alert once per cooldown, got %v", *sent)
+			}
+		})
+	}
+}
+
+func TestCooldownClearsWhenUsageDrops(t *testing.T) {
+	for result := range resultNames {
+		t.Run(result, func(t *testing.T) {
+			sent := countNotifications(t)
+			cfg := UsageAlertConfig{Enabled: true, StatePath: filepath.Join(t.TempDir(), "state.json")}
+			now := time.Now()
+			alertStep(t, cfg, percentResult(result, "90"), now)
+			// Just inside the margin (threshold 80, margin 5): still armed.
+			alertStep(t, cfg, percentResult(result, "75.1"), now.Add(5*time.Minute))
+			alertStep(t, cfg, percentResult(result, "90"), now.Add(8*time.Minute))
+			if len(*sent) != 1 {
+				t.Fatalf("a shallow dip cleared the cooldown: %v", *sent)
+			}
+			alertStep(t, cfg, percentResult(result, "75"), now.Add(10*time.Minute))
+			alertStep(t, cfg, percentResult(result, "90"), now.Add(20*time.Minute))
+			if len(*sent) != 2 {
+				t.Fatalf("want a new alert after usage dropped, got %v", *sent)
+			}
+		})
+	}
+}
+
+func TestCooldownKeptWithoutAMeasuredDrop(t *testing.T) {
+	sent := countNotifications(t)
+	cfg := UsageAlertConfig{Enabled: true, StatePath: filepath.Join(t.TempDir(), "state.json")}
+	now := time.Now()
+	alertStep(t, cfg, percentResult("claude-code", "95"), now)
+	// Failed fetches, placeholder rows and a decrease that stays over the
+	// threshold are not drops.
+	for i, r := range []usage.UsageResult{
+		{Provider: "claude-code", Status: "error", Unit: "percent", Used: "n/a"},
+		{Provider: "claude-code", Status: "error", Unit: "percent", Used: "0"},
+		{Provider: "claude-code", Status: "warn", Unit: "percent", Used: "0"},
+		{Provider: "claude-code", Status: "error"},
+		percentResult("claude-code", "85"),
+		percentResult("claude-code", "95"),
+	} {
+		alertStep(t, cfg, r, now.Add(time.Duration(i+1)*time.Minute))
+	}
+	if len(*sent) != 1 {
+		t.Fatalf("want the cooldown kept, got %v", *sent)
+	}
+}
+
+func TestCooldownClearsAfterWindowReset(t *testing.T) {
+	for result := range resultNames {
+		t.Run(result, func(t *testing.T) {
+			sent := countNotifications(t)
+			cfg := UsageAlertConfig{Enabled: true, StatePath: filepath.Join(t.TempDir(), "state.json")}
+			now := time.Now()
+			withReset := func(reset time.Time) usage.UsageResult {
+				r := percentResult(result, "90")
+				r.BucketResets = map[string]string{"5h": reset.Format(time.RFC3339)}
+				return r
+			}
+			alertStep(t, cfg, withReset(now.Add(time.Hour)), now)
+			// Stale data still naming the elapsed reset is not a new window.
+			alertStep(t, cfg, withReset(now.Add(time.Hour)), now.Add(90*time.Minute))
+			if len(*sent) != 1 {
+				t.Fatalf("stale reset time must keep the cooldown, got %v", *sent)
+			}
+			alertStep(t, cfg, withReset(now.Add(7*time.Hour)), now.Add(2*time.Hour))
+			alertStep(t, cfg, withReset(now.Add(7*time.Hour)), now.Add(150*time.Minute))
+			if len(*sent) != 2 {
+				t.Fatalf("want exactly one new alert in the new window, got %v", *sent)
+			}
+		})
+	}
+}
+
+// copilotQuotaResult has the shape fetchCopilotQuotaUsage returns: Used and
+// Limit are AIC counts, the percentage lives in the quota bucket.
+func copilotQuotaResult(used, pct string) usage.UsageResult {
+	return usage.UsageResult{Provider: "copilot", Status: "ok", Unit: "AIC", Used: used, Limit: "300", Buckets: map[string]string{"quota": pct}}
+}
+
+func TestCopilotQuotaAlerts(t *testing.T) {
+	sent := countNotifications(t)
+	cfg := UsageAlertConfig{Enabled: true, StatePath: filepath.Join(t.TempDir(), "state.json")}
+	now := time.Now()
+	alertStep(t, cfg, copilotQuotaResult("150", "50.0"), now)
+	if len(*sent) != 0 {
+		t.Fatalf("an AIC count must not be read as a percentage, got %v", *sent)
+	}
+	alertStep(t, cfg, copilotQuotaResult("270", "90.0"), now)
+	if len(*sent) != 1 || !strings.Contains((*sent)[0], "copilot quota usage 90.0%") {
+		t.Fatalf("want one quota alert at 90%%, got %v", *sent)
+	}
+}
+
+func TestNonPercentUnitsWithoutQuotaStaySilent(t *testing.T) {
+	sent := countNotifications(t)
+	cfg := UsageAlertConfig{Enabled: true, StatePath: filepath.Join(t.TempDir(), "state.json")}
+	for _, r := range []usage.UsageResult{
+		{Provider: "openrouter", Status: "ok", Unit: "USD", Used: "95.00", Limit: "100.00", Buckets: map[string]string{"7d": "95.00", "1m": "120.00"}},
+		{Provider: "cursor", Status: "ok", Unit: "requests", Used: "450", Limit: "500", Buckets: map[string]string{"gpt-4": "450"}},
+		{Provider: "copilot", Status: "ok", Unit: "AIC", Used: "270", Limit: "n/a"},
+	} {
+		alertStep(t, cfg, r, time.Now())
+	}
+	if len(*sent) != 0 {
+		t.Fatalf("unexpected alerts: %v", *sent)
+	}
+}
+
+func TestPlaceholderUsedDoesNotClearCurrentCooldown(t *testing.T) {
+	sent := countNotifications(t)
+	cfg := UsageAlertConfig{Enabled: true, StatePath: filepath.Join(t.TempDir(), "state.json")}
+	now := time.Now()
+	row := func(status, used string) usage.UsageResult {
+		return usage.UsageResult{Provider: "cursor", Status: status, Unit: "percent", Used: used}
+	}
+	alertStep(t, cfg, row("ok", "90"), now)
+	alertStep(t, cfg, row("warn", "0"), now.Add(time.Minute))
+	alertStep(t, cfg, row("ok", "90"), now.Add(2*time.Minute))
+	if len(*sent) != 1 {
+		t.Fatalf("a warn placeholder cleared the cooldown: %v", *sent)
+	}
+	alertStep(t, cfg, row("ok", "10"), now.Add(3*time.Minute))
+	alertStep(t, cfg, row("ok", "90"), now.Add(4*time.Minute))
+	if len(*sent) != 2 {
+		t.Fatalf("want a new alert after a measured drop, got %v", *sent)
+	}
+}
+
+func TestFlappingAtThresholdDoesNotRealert(t *testing.T) {
+	sent := countNotifications(t)
+	cfg := UsageAlertConfig{Enabled: true, StatePath: filepath.Join(t.TempDir(), "state.json")}
+	now := time.Now()
+	for i, value := range []string{"80.1", "79.9", "80.1", "79.9", "80.1"} {
+		alertStep(t, cfg, percentResult("claude-code", value), now.Add(time.Duration(i)*time.Minute))
+	}
+	if len(*sent) != 1 {
+		t.Fatalf("want one alert while hovering at the threshold, got %v", *sent)
+	}
+}

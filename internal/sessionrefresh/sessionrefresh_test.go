@@ -99,7 +99,11 @@ func TestProbeCodexSessionTimesOutHungCLI(t *testing.T) {
 	probeCommandTimeout = 200 * time.Millisecond
 	defer func() { probeCommandTimeout = originalTimeout }()
 
+	start := time.Now()
 	result := probeCodexSession(RefreshOptions{}, update.Tool{BinaryName: "codex"})
+	if elapsed := time.Since(start); elapsed > 3*time.Second {
+		t.Fatalf("probe took %v, want bounded by the 200ms timeout", elapsed)
+	}
 	if result.Status != "error" {
 		t.Fatalf("expected error result for hung codex CLI, got %#v", result)
 	}

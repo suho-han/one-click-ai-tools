@@ -23,6 +23,9 @@ const (
 	// entries fall through to the warn state rather than showing stale data.
 	claudeUsageCacheMaxAge = 6 * time.Hour
 	claudeUsageFreshFor    = 2 * time.Minute
+	// claudeUsageCacheRetention also bounds how long the last confirmed reset
+	// credits of an unused token are kept.
+	claudeUsageCacheRetention = 7 * 24 * time.Hour
 	// claudeRateLimitBackoffDefault is applied when the 429 carries no
 	// Retry-After header.
 	claudeRateLimitBackoffDefault = 4 * time.Minute
@@ -83,7 +86,23 @@ func writeClaudeUsageCache(entry claudeUsageCacheEntry) {
 	// Atomic write: a crash mid-write must not lose the recorded
 	// state (for claude, the 429 backoff deadline) or leave a truncated
 	// cache that reads back as "no cache".
-	_ = fsutil.WriteFileAtomic(path, data, 0o600)
+	if fsutil.WriteFileAtomic(path, data, 0o600) == nil {
+		pruneClaudeUsageCaches(path)
+	}
+}
+
+// pruneClaudeUsageCaches removes the per-token files that rotated tokens left
+// behind. Lock files stay: another process may be waiting on one.
+func pruneClaudeUsageCaches(keep string) {
+	files, _ := filepath.Glob(claudeUsageCachePath() + ".*")
+	for _, file := range files {
+		if file == keep || strings.HasSuffix(file, ".lock") {
+			continue
+		}
+		if info, err := os.Stat(file); err == nil && time.Since(info.ModTime()) > claudeUsageCacheRetention {
+			_ = os.Remove(file)
+		}
+	}
 }
 
 // save and rateLimited are called while the fetch holds the sidecar lock.
@@ -139,8 +158,11 @@ func (entry claudeUsageCacheEntry) usage(base UsageResult, now time.Time, reason
 	if entry.Used == "" || now.Sub(fetchedAt) > claudeUsageCacheMaxAge {
 		return base, false
 	}
-	base.Status = "ok"
 	base.Source = "cache"
+	if entry.Used == "n/a" {
+		return entry.withCachedResets(noData(base, "No utilization reported by API ("+reason+")"), now), true
+	}
+	base.Status = "ok"
 	base.Used = entry.Used
 	base.Buckets = entry.Buckets
 	base.BucketResets = entry.BucketResets

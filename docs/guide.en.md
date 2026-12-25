@@ -27,6 +27,10 @@ Downloads the matching release zip, verifies its SHA256 checksum (and `gh` attes
 # Install a specific version
 curl -fsSL https://raw.githubusercontent.com/suho-han/one-click-ai-tools/main/scripts/install.sh | OCT_VERSION=v0.1.6 sh
 
+# Install a beta/prerelease: it installs beside stable oct as oct-beta, and its
+# menubar helper (OctMenubarApp-beta) runs separately too
+curl -fsSL https://raw.githubusercontent.com/suho-han/one-click-ai-tools/main/scripts/install.sh | OCT_VERSION=v0.1.6-beta.1 sh
+
 # Install somewhere else
 curl -fsSL https://raw.githubusercontent.com/suho-han/one-click-ai-tools/main/scripts/install.sh | OCT_INSTALL_DIR=/usr/local/bin sh
 
@@ -126,7 +130,8 @@ snippet for manual installs.
 
 `--from-snapshot` reads `~/.oct/state/usage-latest.json` (written every
 `oct monitor` cycle), so a statusbar can re-run oct on a short poll interval
-without triggering a full provider fan-out. waybar/polybar/swiftbar and
+without triggering a full provider fan-out. It refuses a snapshot older than one
+hour; change that with `--snapshot-max-age` (`0` accepts any). waybar/polybar/swiftbar and
 `--compact` all show remaining quota.
 
 Statusline formats hide providers with no usable value (unconfigured, no data
@@ -149,7 +154,7 @@ Running `oct alert` with no subcommand opens the arrow/key-based interactive ale
 oct alert
 
 # fine-tune from the CLI
-oct alert config show
+oct alert config show            # --json for scripts
 oct alert config set enabled true
 oct alert config set threshold_percent 85
 oct alert config set quiet 2h
@@ -176,7 +181,7 @@ oct session-refresh --dry-run                                       # manual pro
 - <img src="images/logos/codex.svg" width="18" height="18" alt=""> **OpenAI Codex** (`@openai/codex`)
 - <img src="images/logos/antigravity.svg" width="18" height="18" alt=""> **Antigravity CLI** (official installer, binary: `agy`)
 - <img src="images/logos/copilot.svg" width="18" height="18" alt=""> **GitHub Copilot** (`@github/copilot`)
-- <img src="images/logos/cursor.svg" width="18" height="18" alt=""> **Cursor CLI** (official `agent` install flow via `cursor.com/install`)
+- <img src="images/logos/cursor.svg" width="18" height="18" alt=""> **Cursor CLI** (`cursor-agent update` when installed; otherwise the official install script from `cursor.com/install`)
 - <img src="images/logos/opencode.svg" width="18" height="18" alt=""> **OpenCode** (`opencode-ai`)
 - <img src="images/logos/kimi.svg" width="18" height="18" alt=""> **Kimi Code** (`@moonshot-ai/kimi-code`, binary: `kimi`) — (experimental)
 - <img src="images/logos/qwen.svg" width="18" height="18" alt=""> **Qwen Code** (`@qwen-code/qwen-code`, binary: `qwen`) — (experimental)
@@ -184,7 +189,7 @@ oct session-refresh --dry-run                                       # manual pro
 
 ### 👀 Standalone usage providers (usage-only, no CLI managed)
 
-These are plan/account services with no installable CLI; `oct usage` reports them only when listed in `agent_order` or `enabled_tools` (e.g. `oct config set tools zai`).
+These are plan/account services with no installable CLI; `oct usage` reports them only when listed in `agent_order` or `enabled_tools` (e.g. `oct config set tools zai`). `oct config set tools none` turns every tool off and `all` turns every tool on.
 
 - <img src="images/logos/zai.svg" width="18" height="18" alt=""> **Z.ai (GLM Coding Plan)** — `ZAI_API_KEY` / `ZHIPU_API_KEY`, or an OpenCode `zai-coding-plan` login — (experimental)
 - <img src="images/logos/deepseek.svg" width="18" height="18" alt=""> **DeepSeek** — `DEEPSEEK_API_KEY` — (experimental)
@@ -237,8 +242,9 @@ Settings has Providers (selection and updates), Display (appearance and usage), 
 | `cargo` | `cargo:` package prefix / cargo bin path | `cargo install <crate> --locked` | explicit package override |
 | `go-install` | `go:` package prefix / `go env GOPATH` bin path | `go install <package>@latest` | explicit package override |
 | `pip` | `pip:` package prefix / `python3 -m site --user-base` bin path | `python3 -m pip install --upgrade <package>` | explicit package override |
-| `cursor-agent` | tool identity (`cursor-agent` / `cursor` / `agent`) | `curl https://cursor.com/install -fsS \| bash` | Cursor CLI |
-| `antigravity-installer` | tool identity (`agy` / `antigravity`, legacy `gemini*`) | `curl -fsSL https://antigravity.google/cli/install.sh \| bash` | Antigravity CLI |
+| `cursor-native` | `cursor-agent` on `PATH` with an `update` subcommand | `cursor-agent update` | Cursor CLI when installed |
+| `cursor-agent` | tool identity (`cursor-agent` / `cursor` / `agent`) | `curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsS https://cursor.com/install \| bash` | Cursor CLI when not installed |
+| `antigravity-installer` | tool identity (`agy` / `antigravity`, legacy `gemini*`) | `curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL https://antigravity.google/cli/install.sh \| bash` | Antigravity CLI |
 
 The built-in support matrix is regression-tested in `internal/update/manager_test.go` so manager fallback changes stay explicit.
 

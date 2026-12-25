@@ -23,6 +23,9 @@ type updateEvent struct {
 	DurationSec   float64 `json:"duration_s,omitempty"`
 	Error         string  `json:"error,omitempty"`
 	Failed        int     `json:"failed,omitempty"`
+	// ShadowedBy is set on a tool_done whose new version is not the one PATH
+	// resolves; it names the binary that still runs.
+	ShadowedBy string `json:"shadowed_by,omitempty"`
 	// tool_check-only fields (agent-update --check). The bools are pointers
 	// so omitempty cannot hide an explicit false: absent means the event
 	// kind does not carry the field, false means "we checked, it is not".
@@ -96,6 +99,18 @@ func (e *eventEmitter) toolDone(tool Tool, status, versionAfter string, duration
 		VersionAfter: versionAfter,
 		DurationSec:  durationSec,
 		Error:        errString,
+	})
+}
+
+func (e *eventEmitter) toolInstalled(tool Tool, status, versionAfter string, durationSec float64, shadowedBy string) {
+	e.emit(updateEvent{
+		Event:        "tool_done",
+		Binary:       tool.BinaryName,
+		Name:         tool.Name,
+		Status:       status,
+		VersionAfter: versionAfter,
+		DurationSec:  durationSec,
+		ShadowedBy:   shadowedBy,
 	})
 }
 

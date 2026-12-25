@@ -56,18 +56,11 @@ func (l *Linux) Enable(task Task, interval string, hour int) error {
 	if err != nil {
 		out = []byte{}
 	}
-	lines := strings.Split(string(out), "\n")
-
-	var newLines []string
-	for _, line := range lines {
-		if line == "" || strings.Contains(line, cronMarker(task)) {
-			continue
-		}
-		newLines = append(newLines, line)
+	newCrontab, _ := withoutCronTask(string(out), task)
+	if newCrontab != "" && !strings.HasSuffix(newCrontab, "\n") {
+		newCrontab += "\n"
 	}
-	newLines = append(newLines, cronEntry)
-
-	newCrontab := strings.Join(newLines, "\n") + "\n"
+	newCrontab += cronEntry + "\n"
 	if err := linuxCrontabWrite(newCrontab); err != nil {
 		return err
 	}
@@ -90,27 +83,17 @@ func (l *Linux) Disable(task Task) error {
 		return fmt.Errorf("list crontab: %w", err)
 	}
 
-	lines := strings.Split(string(out), "\n")
-	var newLines []string
-	found := false
-	for _, line := range lines {
-		if strings.Contains(line, cronMarker(task)) {
-			found = true
-			continue
-		}
-		if line != "" {
-			newLines = append(newLines, line)
-		}
-	}
-
+	newCrontab, found := withoutCronTask(string(out), task)
 	if !found {
 		return nil
 	}
 
-	newCrontab := strings.Join(newLines, "\n") + "\n"
-	if len(newLines) == 0 {
+	if newCrontab == "" {
 		err = linuxCrontabRemove()
 	} else {
+		if !strings.HasSuffix(newCrontab, "\n") {
+			newCrontab += "\n"
+		}
 		err = linuxCrontabWrite(newCrontab)
 	}
 	if err != nil {
@@ -124,7 +107,7 @@ func (l *Linux) Status(task Task) (string, error) {
 	if err != nil && !isNoCrontabError(err) {
 		return "", fmt.Errorf("list crontab: %w", err)
 	}
-	if strings.Contains(string(out), cronMarker(task)) {
+	if _, ok := findCrontabEntry(string(out), task); ok {
 		return "enabled", nil
 	}
 	return "disabled", nil
@@ -153,6 +136,20 @@ func cronExpression(interval string, hour int) string {
 
 func cronMarker(task Task) string {
 	return fmt.Sprintf("# oct-managed:%s", task)
+}
+
+// withoutCronTask drops the task's own lines (those carrying its marker) and
+// keeps every other byte, including blank lines, comments and line endings.
+func withoutCronTask(crontab string, task Task) (rest string, found bool) {
+	var b strings.Builder
+	for _, line := range strings.SplitAfter(crontab, "\n") {
+		if strings.Contains(line, cronMarker(task)) {
+			found = true
+			continue
+		}
+		b.WriteString(line)
+	}
+	return b.String(), found
 }
 
 func shellQuote(value string) string {
