@@ -145,10 +145,10 @@ func MaybeSendUsageAlerts(results []usage.UsageResult, cfg UsageAlertConfig, now
 			if err := notifyFn("oct usage alert", msg); err == nil {
 				st.LastSent[key] = now
 				st.LastThreshold[key] = level
+				// A result without a reset time says nothing about the recorded
+				// one, which still tells when the next window starts.
 				if hasNext {
 					st.LastReset[key] = nextReset
-				} else {
-					delete(st.LastReset, key)
 				}
 				sentAny = true
 			} else {

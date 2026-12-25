@@ -742,6 +742,25 @@ func TestCooldownClearsAfterWindowReset(t *testing.T) {
 	}
 }
 
+func TestMissingResetTimeKeepsRecordedReset(t *testing.T) {
+	sent := countNotifications(t)
+	cfg := UsageAlertConfig{Enabled: true, StatePath: filepath.Join(t.TempDir(), "state.json"), CooldownMinutes: 24 * 60}
+	now := time.Now()
+	result := func(used string, reset time.Time) usage.UsageResult {
+		r := percentResult("codex", used)
+		if !reset.IsZero() {
+			r.BucketResets = map[string]string{"5h": reset.Format(time.RFC3339)}
+		}
+		return r
+	}
+	alertStep(t, cfg, result("90", now.Add(time.Hour)), now)
+	alertStep(t, cfg, result("100", time.Time{}), now.Add(10*time.Minute))
+	alertStep(t, cfg, result("90", now.Add(7*time.Hour)), now.Add(2*time.Hour))
+	if len(*sent) != 3 {
+		t.Fatalf("want an alert at 90%%, at 100%% and in the new window, got %v", *sent)
+	}
+}
+
 // copilotQuotaResult has the shape fetchCopilotQuotaUsage returns: Used and
 // Limit are AIC counts, the percentage lives in the quota bucket.
 func copilotQuotaResult(used, pct string) usage.UsageResult {
