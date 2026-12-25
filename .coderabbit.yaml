@@ -1,4 +1,54 @@
+# yaml-language-server: $schema=https://www.coderabbit.ai/integrations/schema.v2.json
+language: ko-KR
+early_access: false
+tone_instructions: >-
+  간결하게. 스타일·네이밍·포맷 취향 지적은 생략하고 버그, 보안, 동시성, 리소스 누수,
+  릴리스 안전성만 지적한다. 칭찬 문장은 쓰지 않는다.
 reviews:
+  profile: quiet
+  request_changes_workflow: false
+  high_level_summary: true
+  high_level_summary_in_walkthrough: false
+  poem: false
+  review_status: true
+  collapse_walkthrough: true
+  sequence_diagrams: false
+  estimate_code_review_effort: false
+  changed_files_summary: true
+  related_issues: false
+  related_prs: false
+  suggested_labels: false
+  suggested_reviewers: false
+  auto_apply_labels: false
+  in_progress_fortune: false
+  path_filters:
+    - "!**/*.md"
+    - "!context/**"
+    - "!docs/**"
+    - "!**/*.png"
+    - "!**/*.jpg"
+    - "!**/*.jpeg"
+    - "!**/*.svg"
+  path_instructions:
+    - path: "**/*.go"
+      instructions: |
+        Go CLI. 우선순위만 지적한다:
+        - 에러 반환값 무시(errcheck 대상), wrapped error 정보 손실
+        - context.Context 전파 누락, 취소 시 goroutine 누수
+        - 파일/HTTP 응답/exec.Cmd 리소스 미해제
+        - 동시성 race, 공유 맵 무보호 접근
+        - 외부 명령(brew/npm/git) 실행 전 사용자 확인 누락 또는 파괴적 경로 처리
+        포맷·네이밍은 gofmt/go vet 영역이므로 언급하지 않는다.
+    - path: "scripts/**"
+      instructions: |
+        셸 스크립트 점검: set -euo pipefail 누락, 따옴표 없는 변수 확장,
+        rm -rf 대상 경로 안전성, 릴리스 태그 오조작(force push, 덮어쓰기) 위험 위주로만.
   auto_review:
+    enabled: true
+    drafts: false
+    auto_incremental_review: true
     base_branches:
+      - main
       - "^dev$"
+chat:
+  auto_reply: true
