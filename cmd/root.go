@@ -274,8 +274,9 @@ func dropStaleAlertDefault() {
 	if viper.GetInt("config_version") >= update.ConfigVersion || !viper.InConfig("usage_alert_threshold_percent") {
 		return
 	}
-	percent := viper.GetFloat64("usage_alert_threshold_percent")
-	thresholds := viper.GetStringMap("usage_alert_thresholds")
+	saved := withoutEnv(viper.GetViper())
+	percent := saved.GetFloat64("usage_alert_threshold_percent")
+	thresholds := saved.GetStringMap("usage_alert_thresholds")
 	if parseThresholdMap(thresholds)["default"] != notify.DefaultUsageAlertThresholdPercent || percent == notify.DefaultUsageAlertThresholdPercent {
 		return
 	}

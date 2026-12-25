@@ -142,3 +142,16 @@ func TestConfigMigrationIgnoresEnvironmentTools(t *testing.T) {
 		t.Fatalf("saved config:\n%s", got)
 	}
 }
+
+func TestAlertMigrationIgnoresEnvironmentThreshold(t *testing.T) {
+	path := alertConfigFile(t, "usage_alert_threshold_percent: 90\nusage_alert_thresholds:\n  default: 80\n")
+	t.Setenv("OCT_USAGE_ALERT_THRESHOLD_PERCENT", "95")
+	alertRun(t, path, "alert", "config", "set", "cooldown_minutes", "30")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(data); strings.Contains(got, "95") || !strings.Contains(got, "default: 90") {
+		t.Fatalf("saved config:\n%s", got)
+	}
+}
