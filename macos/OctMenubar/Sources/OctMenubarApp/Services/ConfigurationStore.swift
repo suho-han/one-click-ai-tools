@@ -209,10 +209,11 @@ final class ConfigurationStore: ObservableObject {
         // the flag must also cover the window before the first render.
         guard !isSaving else { return }
         guard let pendingDraft = draft else { return }
+        let loaded = snapshot.map(ConfigurationDraft.init(snapshot:))
         isSaving = true
         defer { isSaving = false }
         do {
-            try await service.saveConfiguration(pendingDraft.updatePayload())
+            try await service.saveConfiguration(pendingDraft.updatePayload(editedSince: loaded))
         } catch {
             feedback = .error(error.localizedDescription)
             return

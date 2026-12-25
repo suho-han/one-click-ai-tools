@@ -823,7 +823,7 @@ final class UsageSnapshotTests: XCTestCase {
         XCTAssertEqual(payload.enabledTools, ["codex", "claude", "commandcode"])
         XCTAssertEqual(payload.menubarTitleMode, .oct)
         XCTAssertFalse(payload.telemetryEnabled)
-        XCTAssertTrue(payload.sessionRefreshEnabled)
+        XCTAssertEqual(payload.sessionRefreshEnabled, true)
         XCTAssertEqual(payload.sessionRefreshInterval, "weekly")
         XCTAssertEqual(payload.sessionRefreshHour, 22)
         XCTAssertEqual(payload.agentOrder, ["codex", "claude", "commandcode"])
@@ -1114,6 +1114,14 @@ final class UsageSnapshotTests: XCTestCase {
         XCTAssertEqual(later.providers[0].staleSince, start)
         let old = failed.keepingLastGood(from: later, measuredAt: start, now: start.addingTimeInterval(7 * 3600))
         XCTAssertTrue(old.providers[0].metrics.isEmpty)
+
+        // The same limits apply while no answer arrives at all.
+        XCTAssertEqual(soon.droppingExpiredLastGood(now: start.addingTimeInterval(120)), soon)
+        XCTAssertEqual(soon.droppingExpiredLastGood(now: start.addingTimeInterval(2 * 3600)).providers[0].metrics.map(\.label), ["7d"])
+        let expired = soon.droppingExpiredLastGood(now: start.addingTimeInterval(7 * 3600))
+        XCTAssertTrue(expired.providers[0].metrics.isEmpty)
+        XCTAssertNil(expired.providers[0].staleSince)
+        XCTAssertEqual(good.droppingExpiredLastGood(now: start.addingTimeInterval(7 * 3600)), good)
         let healthy = ProviderCard(name: "codex", status: .ok, metrics: [], message: "cached")
         XCTAssertNil(healthy.problemReason)
         XCTAssertNil(healthy.problemNextStep)
@@ -1139,9 +1147,21 @@ final class UsageSnapshotTests: XCTestCase {
     /// The real popover content, sized the way NSPopover asks for it: a longer
     /// list must grow it, and only up to the cap.
     @MainActor
-    func testLoadedPopoverHasAFiniteSize() throws {
-        let service = OctCLIService(executableURL: URL(fileURLWithPath: "/nonexistent/oct"))
+    func testLoadedPopoverHasAFiniteSize() async throws {
+        let cli = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("oct-popover-\(UUID().uuidString)")
+        addTeardownBlock { try? FileManager.default.removeItem(at: cli) }
+        let names = ["claude", "codex", "copilot", "cursor", "grok", "kimi", "qwen", "zai"]
+        let results = names.map { #"{"provider":"\#($0)","status":"ok","used":"12.5","unit":"percent"}"# }
+        try "#!/bin/sh\necho '{\"summary\":{},\"results\":[\(results.joined(separator: ","))]}'\n"
+            .write(to: cli, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: cli.path)
+        let service = OctCLIService(executableURL: cli)
         let model = UsageViewModel(service: service, configurationStore: ConfigurationStore(service: service), usesUsageStream: false)
+        for _ in 0..<100 where model.snapshot.isPlaceholder {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertFalse(model.snapshot.isPlaceholder)
+        XCTAssertEqual(model.snapshot.providers.count, names.count)
         let controller = NSHostingController(rootView: PopoverView(viewModel: model, releaseMonitor: .shared))
         controller.sizingOptions = .preferredContentSize
         let size = controller.sizeThatFits(in: CGSize(width: 2000, height: 2000))

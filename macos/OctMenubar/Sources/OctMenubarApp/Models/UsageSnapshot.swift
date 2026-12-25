@@ -515,10 +515,8 @@ extension UsageSnapshot {
             guard card.status == .error, card.metrics.isEmpty,
                   let old = previous.providers.first(where: { $0.name == card.name }) else { return card }
             let since = old.staleSince ?? measuredAt
-            let metrics = old.metrics.filter { metric in
-                metric.resetsAt.map { $0 > now } ?? true
-            }
-            guard !metrics.isEmpty, now.timeIntervalSince(since) < Self.lastGoodLifetime else { return card }
+            let metrics = Self.lastGoodMetrics(old.metrics, since: since, now: now)
+            guard !metrics.isEmpty else { return card }
             var kept = card
             kept.metrics = metrics
             kept.staleSince = since
@@ -528,6 +526,31 @@ extension UsageSnapshot {
             merged.rowColumnWidths = UsageRowMetrics.columnWidths(for: merged.providers)
         }
         return merged
+    }
+
+    /// Drops kept usage that ran out, for when no new answer arrives.
+    func droppingExpiredLastGood(now: Date = Date()) -> UsageSnapshot {
+        var result = self
+        result.providers = providers.map { card in
+            guard let since = card.staleSince else { return card }
+            var card = card
+            card.metrics = Self.lastGoodMetrics(card.metrics, since: since, now: now)
+            if card.metrics.isEmpty {
+                card.staleSince = nil
+            }
+            return card
+        }
+        if result.providers != providers {
+            result.rowColumnWidths = UsageRowMetrics.columnWidths(for: result.providers)
+        }
+        return result
+    }
+
+    private static func lastGoodMetrics(_ metrics: [UsageMetric], since: Date, now: Date) -> [UsageMetric] {
+        guard now.timeIntervalSince(since) < lastGoodLifetime else { return [] }
+        return metrics.filter { metric in
+            metric.resetsAt.map { $0 > now } ?? true
+        }
     }
 
     private static func aggregateStatus(summary: UsageResponse.Summary) -> ProviderStatus {
