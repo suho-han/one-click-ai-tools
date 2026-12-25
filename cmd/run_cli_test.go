@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 )
 
@@ -88,6 +89,7 @@ func TestRunCLIAlertHelpRemainsAvailable_whenInteractiveModeIsDefault(t *testing
 	// Given
 	cfgPath := writeTempConfig(t)
 	viperResetForTest(t)
+	resetHelpFlagAfterTest(t, alertCmd)
 	var stdout, stderr bytes.Buffer
 
 	// When
@@ -115,6 +117,19 @@ func viperResetForTest(t *testing.T) {
 	})
 }
 
+// resetHelpFlagAfterTest clears --help on cmd when the test ends. Cobra keeps
+// flag values on the shared command tree, so a later test that runs cmd would
+// otherwise print its help and exit 0.
+func resetHelpFlagAfterTest(t *testing.T, cmd *cobra.Command) {
+	t.Helper()
+	t.Cleanup(func() {
+		if f := cmd.Flags().Lookup("help"); f != nil {
+			_ = f.Value.Set("false")
+			f.Changed = false
+		}
+	})
+}
+
 // TestFlagHeavyCommandsDeclareExamples guards the learning-curve fix: the
 // flag-heavy commands must ship Examples (rendered as "Examples:" in help).
 func TestFlagHeavyCommandsDeclareExamples(t *testing.T) {
@@ -130,6 +145,7 @@ func TestFlagHeavyCommandsDeclareExamples(t *testing.T) {
 
 	cfgPath := writeTempConfig(t)
 	viperResetForTest(t)
+	resetHelpFlagAfterTest(t, monitorCmd)
 	var stdout, stderr bytes.Buffer
 	if code := runCLI([]string{"--config", cfgPath, "monitor", "--help"}, &stdout, &stderr); code != 0 {
 		t.Fatalf("monitor --help exit = %d, stderr: %s", code, stderr.String())

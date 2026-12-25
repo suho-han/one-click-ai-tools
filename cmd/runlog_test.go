@@ -52,12 +52,8 @@ func TestRecordRunRedactsBeforeTruncating(t *testing.T) {
 
 func TestRunCLIDoesNotRecordSubcommandHelp(t *testing.T) {
 	home := runlogTestHome(t)
-	// Cobra keeps flag values on the shared command tree between runs.
+	resetHelpFlagAfterTest(t, usageCmd)
 	t.Cleanup(func() {
-		if f := usageCmd.Flags().Lookup("help"); f != nil {
-			_ = f.Value.Set("false")
-			f.Changed = false
-		}
 		rootCmd.SetArgs(nil)
 		rootCmd.SetOut(nil)
 		rootCmd.SetErr(nil)
