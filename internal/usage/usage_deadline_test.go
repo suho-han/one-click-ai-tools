@@ -71,7 +71,7 @@ func TestGetUsageDeadlineReturnsTimeoutEntries(t *testing.T) {
 		t.Fatalf("fast provider result not preserved: %+v", byProvider["codex"])
 	}
 
-	slow, ok := byProvider["claude"]
+	slow, ok := byProvider["claude-code"]
 	if !ok {
 		t.Fatalf("slow provider missing timeout entry: %+v", results)
 	}

@@ -288,7 +288,8 @@ func TestScanCodexLatestLogPersistsResetForEmptiedLog(t *testing.T) {
 	}
 	scan := func(wantWeekly, wantPrimary string) {
 		t.Helper()
-		weekly, primary, err := scanCodexLatestLog(logPath)
+		limits, err := scanCodexLatestLog(logPath)
+		weekly, primary := limits.current(time.Now())
 		if err != nil || weekly != wantWeekly || primary != wantPrimary {
 			t.Fatalf("scan = 7d %q 5h %q err %v; want %q/%q", weekly, primary, err, wantWeekly, wantPrimary)
 		}
@@ -318,13 +319,13 @@ func TestScanCodexLatestLogUnchangedDoesNotRewriteCache(t *testing.T) {
 	old := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
 	assertNoRewrite := func() {
 		t.Helper()
-		if _, _, err := scanCodexLatestLog(logPath); err != nil {
+		if _, err := scanCodexLatestLog(logPath); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.Chtimes(codexScanCachePath(), old, old); err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err := scanCodexLatestLog(logPath); err != nil {
+		if _, err := scanCodexLatestLog(logPath); err != nil {
 			t.Fatal(err)
 		}
 		info, err := os.Stat(codexScanCachePath())

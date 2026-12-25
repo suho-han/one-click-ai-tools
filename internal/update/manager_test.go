@@ -1,11 +1,17 @@
 package update
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -27,6 +33,9 @@ func commandBase(path string) string {
 }
 
 func TestDetectManagerCursorAgent(t *testing.T) {
+	reset := stubManagerDetection(t)
+	defer reset()
+
 	manager := DetectManager(t.Context(), Tool{
 		Name:          "Cursor",
 		Package:       "cursor-agent",
@@ -229,8 +238,217 @@ func TestCopilotNativeInstallCommand(t *testing.T) {
 	}
 }
 
+// hardenedCurl is the prefix every curl that feeds a shell must start with: no
+// plain http on the first request or on any redirect, and TLS 1.2 or newer.
+const hardenedCurl = "curl --proto '=https' --proto-redir '=https' --tlsv1.2 "
+
+var wantInstallerScripts = map[Manager]string{
+	CursorAgent:          hardenedCurl + "-fsS https://cursor.com/install | bash",
+	AntigravityInstaller: hardenedCurl + "-fsSL https://antigravity.google/cli/install.sh | bash",
+	ClaudeInstaller:      hardenedCurl + "-fsSL https://claude.ai/install.sh | bash",
+	CodexInstaller:       hardenedCurl + "-fsSL https://github.com/openai/codex/releases/latest/download/install.sh | bash",
+	CopilotInstaller:     hardenedCurl + "-fsSL https://gh.io/copilot-install | bash",
+	KimiInstaller:        hardenedCurl + "-fsSL https://code.kimi.com/kimi-code/install.sh | bash",
+	QwenInstaller:        hardenedCurl + "-fsSL https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com/installation/install-qwen-standalone.sh | bash",
+	OpenCodeInstaller:    hardenedCurl + "-fsSL https://opencode.ai/install | bash",
+}
+
+func TestScriptInstallerCommands(t *testing.T) {
+	for manager, script := range wantInstallerScripts {
+		cmd := manager.InstallCommand(Tool{})
+		want := []string{"-o", "pipefail", "-c", script}
+		if base := commandBase(cmd.Args[0]); base != "bash" || !slices.Equal(cmd.Args[1:], want) {
+			t.Errorf("%s command = %q %q, want bash %q", manager, base, cmd.Args[1:], want)
+		}
+	}
+}
+
+// declaredManagers reads the Manager constants from the package source, so a
+// newly added manager is covered without being listed here by hand.
+func declaredManagers(t *testing.T) []Manager {
+	t.Helper()
+	file, err := parser.ParseFile(token.NewFileSet(), "manager.go", nil, 0)
+	if err != nil {
+		t.Fatalf("parse manager.go: %v", err)
+	}
+	var managers []Manager
+	ast.Inspect(file, func(n ast.Node) bool {
+		spec, ok := n.(*ast.ValueSpec)
+		if !ok {
+			return true
+		}
+		if ident, ok := spec.Type.(*ast.Ident); !ok || ident.Name != "Manager" {
+			return true
+		}
+		for _, value := range spec.Values {
+			if lit, ok := value.(*ast.BasicLit); ok {
+				name, err := strconv.Unquote(lit.Value)
+				if err != nil {
+					t.Fatalf("unquote %s: %v", lit.Value, err)
+				}
+				managers = append(managers, Manager(name))
+			}
+		}
+		return true
+	})
+	if !slices.Contains(managers, Npm) || !slices.Contains(managers, OpenCodeInstaller) {
+		t.Fatalf("manager constants not found in manager.go: %v", managers)
+	}
+	return managers
+}
+
+func TestEveryCurlCommandIsHardenedAndLabeled(t *testing.T) {
+	reset := stubManagerDetection(t)
+	defer reset()
+
+	for _, manager := range declaredManagers(t) {
+		cmd := manager.InstallCommand(Tool{Package: "pkg", BinaryName: "tool"})
+		line := strings.Join(cmd.Args, " ")
+		curls := strings.Count(line, "curl ")
+		if hardened := strings.Count(line, hardenedCurl); hardened != curls {
+			t.Errorf("%s runs curl without the https-only flags: %q", manager, line)
+		}
+
+		var out bytes.Buffer
+		printPlans(&out, []Plan{{Tool: Tool{Name: "Fake"}, Manager: manager, InstallCommand: cmd.Args}})
+		labeled := strings.Contains(out.String(), "  remote script: downloads and executes\n")
+		if labeled != (curls > 0) {
+			t.Errorf("%s remote script label = %v, want %v:\n%s", manager, labeled, curls > 0, out.String())
+		}
+	}
+}
+
 func TestCursorAgentNoChangeOutput(t *testing.T) {
 	if !CursorAgent.IsNoChangeOutput("Already on the latest version") {
+		t.Fatal("expected latest-version message to be treated as no change")
+	}
+}
+
+const (
+	cursorUpdateHelp = "Usage: agent update [options]\n\nUpdate Cursor Agent to the latest version\n\nOptions:\n  -h, --help  Display help for command\n"
+	cursorRootHelp   = "Usage: agent [options] [command] [prompt...]\n\nStart the Cursor Agent\n\nCommands:\n  update  Update Cursor Agent to the latest version\n"
+)
+
+func cursorTool(t *testing.T) Tool {
+	t.Helper()
+	for _, tool := range Tools {
+		if tool.BinaryName == "cursor-agent" {
+			return tool
+		}
+	}
+	t.Fatal("cursor-agent is not a built-in tool")
+	return Tool{}
+}
+
+// stubCursorProbe makes only the named binaries resolvable and answers every
+// probe with output and err; it returns the probe command lines it saw.
+func stubCursorProbe(t *testing.T, output string, err error, installed ...string) *[]string {
+	t.Helper()
+	t.Cleanup(stubManagerDetection(t))
+	binaryLookup = func(name string) (string, error) {
+		if slices.Contains(installed, name) {
+			return "/opt/fake/bin/" + name, nil
+		}
+		return "", errExecutableNotFound
+	}
+	calls := &[]string{}
+	commandOutput = func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		if _, ok := ctx.Deadline(); !ok {
+			t.Errorf("probe %s %v has no deadline", name, args)
+		}
+		*calls = append(*calls, strings.Join(append([]string{name}, args...), " "))
+		return []byte(output), err
+	}
+	return calls
+}
+
+func TestDetectManagerCursorNative(t *testing.T) {
+	calls := stubCursorProbe(t, cursorUpdateHelp, nil, "cursor-agent", "cursor", "agent")
+
+	manager, reason := detectManagerWithReason(t.Context(), cursorTool(t))
+	if manager != CursorNative || reason != "active binary updater" {
+		t.Fatalf("manager = %q (%s), want %q (active binary updater)", manager, reason, CursorNative)
+	}
+	if want := []string{"cursor-agent update --help"}; !slices.Equal(*calls, want) {
+		t.Fatalf("probes = %q, want %q", *calls, want)
+	}
+}
+
+func TestDetectManagerCursorWithoutUpdateSubcommand(t *testing.T) {
+	cases := []struct {
+		name, output string
+		err          error
+	}{
+		{name: "root help", output: cursorRootHelp},
+		{name: "no usage line", output: "Update Cursor Agent to the latest version\n"},
+		{name: "empty output"},
+		{name: "probe error", output: cursorUpdateHelp, err: errors.New("exit status 1")},
+		{name: "timeout", err: context.DeadlineExceeded},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			stubCursorProbe(t, tc.output, tc.err, "cursor-agent")
+
+			manager, reason := detectManagerWithReason(t.Context(), cursorTool(t))
+			if manager != CursorAgent || reason != "tool-specific installer" {
+				t.Fatalf("manager = %q (%s), want %q (tool-specific installer)", manager, reason, CursorAgent)
+			}
+		})
+	}
+}
+
+func TestDetectManagerCursorIgnoresAliases(t *testing.T) {
+	for _, alias := range []string{"cursor", "agent"} {
+		t.Run(alias, func(t *testing.T) {
+			calls := stubCursorProbe(t, cursorUpdateHelp, nil, alias)
+
+			if manager := DetectManager(t.Context(), cursorTool(t)); manager != CursorAgent {
+				t.Fatalf("manager = %q, want %q", manager, CursorAgent)
+			}
+			if len(*calls) != 0 {
+				t.Fatalf("probes = %q, want none", *calls)
+			}
+		})
+	}
+}
+
+func TestDetectManagerCursorProbesOncePerDetectionPhase(t *testing.T) {
+	calls := stubCursorProbe(t, cursorUpdateHelp, nil, "cursor-agent")
+
+	ctx := withProbeMemo(t.Context())
+	for range 2 {
+		if manager := DetectManager(ctx, cursorTool(t)); manager != CursorNative {
+			t.Fatalf("manager = %q, want %q", manager, CursorNative)
+		}
+	}
+	if len(*calls) != 1 {
+		t.Fatalf("probes = %q, want one", *calls)
+	}
+}
+
+func TestCursorNativeInstallCommand(t *testing.T) {
+	stubCursorProbe(t, "", nil, "cursor", "agent")
+
+	cmd := CursorNative.InstallCommand(cursorTool(t))
+	if len(cmd.Args) != 2 || commandBase(cmd.Args[0]) != "cursor-agent" || cmd.Args[1] != "update" {
+		t.Fatalf("CursorNative.InstallCommand args = %v, want [cursor-agent update]", cmd.Args)
+	}
+}
+
+func TestCursorNativeIsNotARemoteScript(t *testing.T) {
+	if pipeline, ok := CursorNative.remoteScript(); ok {
+		t.Fatalf("CursorNative.remoteScript() = %q, want none", pipeline)
+	}
+
+	var out bytes.Buffer
+	printPlans(&out, []Plan{{Tool: Tool{Name: "Cursor CLI"}, Manager: CursorNative, InstallCommand: []string{"cursor-agent", "update"}}})
+	if strings.Contains(out.String(), "remote script") {
+		t.Fatalf("plan labels an updater run as a remote script:\n%s", out.String())
+	}
+}
+
+func TestCursorNativeNoChangeOutput(t *testing.T) {
+	if !CursorNative.IsNoChangeOutput("Already on the latest version") {
 		t.Fatal("expected latest-version message to be treated as no change")
 	}
 }

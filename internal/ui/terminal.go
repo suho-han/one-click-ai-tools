@@ -11,6 +11,20 @@ import (
 	"golang.org/x/term"
 )
 
+// ColorEnabled reports whether stdout should get ANSI colors: only on a
+// terminal, and not when NO_COLOR is set or TERM is "dumb".
+var ColorEnabled = func() bool {
+	return os.Getenv("NO_COLOR") == "" && os.Getenv("TERM") != "dumb" && term.IsTerminal(int(os.Stdout.Fd()))
+}
+
+// Paint wraps text in the given SGR parameters when stdout takes color.
+func Paint(sgr, text string) string {
+	if !ColorEnabled() {
+		return text
+	}
+	return "\x1b[" + sgr + "m" + text + "\x1b[0m"
+}
+
 // TerminalWidth re-reads the live width on each refresh. COLUMNS is often
 // unset outside the shell, but is useful for redirected output.
 func TerminalWidth(w io.Writer) int {

@@ -144,9 +144,7 @@ func FetchCommandCodeUsage(ctx context.Context) UsageResult {
 		result.Used = result.Buckets["1m"]
 		result.Message = "Usage fetched from Command Code billing API (monthly credits)"
 	default:
-		result.Status = "warn"
-		result.Used = "0"
-		result.Message = "No data: Command Code billing API returned no usage buckets"
+		result = noData(result, "No data: Command Code billing API returned no usage buckets")
 	}
 
 	if usageData.Summary != nil && usageData.Summary.TotalCount > 0 {
@@ -314,11 +312,11 @@ func commandCodeAuthFileName() string {
 }
 
 func resolveCommandCodeAPIBaseURL() string {
-	if override := strings.TrimSpace(os.Getenv("OCT_COMMANDCODE_API_BASE_URL")); override != "" {
+	if override := endpointOverride("OCT_COMMANDCODE_API_BASE_URL"); override != "" {
 		return override
 	}
 	if strings.EqualFold(strings.TrimSpace(os.Getenv("COMMANDCODE_SANDBOX")), "true") {
-		if custom := strings.TrimSpace(os.Getenv("COMMANDCODE_API_URL")); custom != "" {
+		if custom := endpointOverride("COMMANDCODE_API_URL"); custom != "" {
 			return custom
 		}
 	}

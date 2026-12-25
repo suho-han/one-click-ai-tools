@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -180,11 +181,9 @@ func TestFetchClaudeUsageKeepsZeroUtilizationWindows(t *testing.T) {
 			wantResets:  map[string]string{"5h": "2099-12-12T08:50:00+00:00"},
 		},
 		{
-			name:        "null windows stay absent",
-			body:        `{"five_hour":null,"seven_day":{"utilization":null},` + inventory + `}`,
-			wantUsed:    "0",
-			wantBuckets: map[string]string{},
-			wantResets:  map[string]string{},
+			name:     "null windows stay absent",
+			body:     `{"five_hour":null,"seven_day":{"utilization":null},` + inventory + `}`,
+			wantUsed: "n/a",
 		},
 	}
 	for _, tc := range cases {
@@ -207,8 +206,12 @@ func TestFetchClaudeUsageKeepsZeroUtilizationWindows(t *testing.T) {
 			}
 
 			result := fetchClaudeUsage(t.Context(), client)
-			if result.Status != "ok" || result.Source != "oauth" {
-				t.Fatalf("expected ok oauth result, got status=%s source=%s message=%s", result.Status, result.Source, result.Message)
+			wantStatus := "ok"
+			if tc.wantUsed == "n/a" {
+				wantStatus = "warn"
+			}
+			if result.Status != wantStatus || result.Source != "oauth" {
+				t.Fatalf("unexpected oauth result: status=%s source=%s message=%s", result.Status, result.Source, result.Message)
 			}
 			if result.Used != tc.wantUsed {
 				t.Fatalf("used = %q, want %q", result.Used, tc.wantUsed)
@@ -334,11 +337,11 @@ func TestFetchClaudeUsageRateLimitedBuckets(t *testing.T) {
 	t.Setenv("USERPROFILE", tmp)
 	cache := `{
 		"cachedUsageUtilization": {
-			"fetchedAtMs": 1784687082111,
+			"fetchedAtMs": ` + strconv.FormatInt(time.Now().Add(-time.Hour).UnixMilli(), 10) + `,
 			"utilization": {
-				"five_hour": {"utilization": 12, "resets_at": "2026-07-22T06:09:59Z"},
-				"seven_day": {"utilization": 41, "resets_at": "2026-07-24T22:59:59Z"},
-				"limits": [{"kind": "weekly_scoped", "percent": 5, "resets_at": "2026-07-24T22:59:59Z", "scope": {"model": {"display_name": "Fable"}}}]
+				"five_hour": {"utilization": 12, "resets_at": "2099-07-22T06:09:59Z"},
+				"seven_day": {"utilization": 41, "resets_at": "2099-07-24T22:59:59Z"},
+				"limits": [{"kind": "weekly_scoped", "percent": 5, "resets_at": "2099-07-24T22:59:59Z", "scope": {"model": {"display_name": "Fable"}}}]
 			}
 		}
 	}`
@@ -406,8 +409,8 @@ func TestFetchClaudeUsage_ExpiredTokenWithRefreshAvailable(t *testing.T) {
 	if result.Status != "warn" || !result.AuthRequired {
 		t.Fatalf("expected an actionable warning for expired token, got %+v", result)
 	}
-	if result.Used != "0" {
-		t.Fatalf("expected used=0 for expired token, got %s", result.Used)
+	if result.Used != "n/a" {
+		t.Fatalf("expected used=n/a for expired token, got %s", result.Used)
 	}
 	if !strings.Contains(result.Message, "expired") {
 		t.Fatalf("expected message to contain 'expired', got: %s", result.Message)

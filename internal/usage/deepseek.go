@@ -3,7 +3,6 @@ package usage
 import (
 	"context"
 	"fmt"
-	"os"
 	"strings"
 
 	"github.com/suho-han/one-click-ai-tools/internal/netclient"
@@ -63,7 +62,7 @@ func FetchDeepseekUsage(ctx context.Context) UsageResult {
 		return result
 	}
 
-	endpoint := os.Getenv("OCT_DEEPSEEK_BALANCE_ENDPOINT")
+	endpoint := endpointOverride("OCT_DEEPSEEK_BALANCE_ENDPOINT")
 	if endpoint == "" {
 		endpoint = deepseekBalanceEndpoint
 	}

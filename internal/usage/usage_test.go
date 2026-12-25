@@ -16,6 +16,8 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/spf13/viper"
+
+	"github.com/suho-han/one-click-ai-tools/internal/ui"
 )
 
 func TestPrintJSONPreservesFullMessageAndUsesWriter(t *testing.T) {
@@ -186,6 +188,9 @@ func TestSelectedTools_RespectsEnabledTools(t *testing.T) {
 }
 
 func TestColorizeHelpers_DarkTerminalFriendly(t *testing.T) {
+	origColor := ui.ColorEnabled
+	t.Cleanup(func() { ui.ColorEnabled = origColor })
+	ui.ColorEnabled = func() bool { return true }
 	provider := colorizeProvider("cursor", "cursor")
 	if !strings.Contains(provider, "\x1b[1;94m") {
 		t.Fatalf("expected bright ANSI code for provider, got %q", provider)

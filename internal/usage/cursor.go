@@ -18,7 +18,7 @@ import (
 const cursorDefaultAPIURL = "https://api2.cursor.sh/auth/usage"
 
 func cursorAPIUsageURL() string {
-	if override := strings.TrimSpace(os.Getenv("OCT_CURSOR_API_USAGE_URL")); override != "" {
+	if override := endpointOverride("OCT_CURSOR_API_USAGE_URL"); override != "" {
 		return override
 	}
 	return cursorDefaultAPIURL
@@ -26,7 +26,7 @@ func cursorAPIUsageURL() string {
 
 func FetchCursorUsage(ctx context.Context) UsageResult {
 	// 1. User-supplied custom endpoint takes priority
-	if endpoint := strings.TrimSpace(os.Getenv("OCT_CURSOR_USAGE_URL")); endpoint != "" {
+	if endpoint := endpointOverride("OCT_CURSOR_USAGE_URL"); endpoint != "" {
 		return withPlanDetection(ctx, fetchCursorCustomEndpoint(ctx, endpoint), detectCursorPlan)
 	}
 
@@ -90,7 +90,7 @@ func fetchCursorCustomEndpoint(ctx context.Context, endpoint string) UsageResult
 		return local
 	}
 
-	if local.Used != "0" {
+	if local.Used != "n/a" {
 		parsed.Source = "remote+local"
 		parsed.SourceDetail = appendCursorDetail(parsed.SourceDetail, "local_sessions="+local.Used)
 	}
@@ -106,8 +106,8 @@ func describeCursorCredential() CredentialStatus {
 		{
 			Kind:     CredentialKindEnv,
 			Location: "OCT_CURSOR_USAGE_URL",
-			Found:    credentialEnvFound("OCT_CURSOR_USAGE_URL"),
-			Note:     "custom usage endpoint takes priority when set",
+			Found:    endpointOverride("OCT_CURSOR_USAGE_URL") != "",
+			Note:     "custom usage endpoint takes priority when set (needs OCT_DEV_ENDPOINTS=1)",
 		},
 		{
 			Kind:     CredentialKindEnv,
@@ -269,16 +269,17 @@ func FetchCursorLocalUsage() UsageResult {
 		Plan:       "unknown",
 		PlanSource: "cursor plan not exposed",
 		Period:     "local",
-		Used:       "0",
+		Used:       "n/a",
 		Limit:      "n/a",
 		Unit:       "sessions",
 		Source:     "local",
-		Status:     "ok",
+		Status:     "warn",
 		Message:    "No local Cursor workspace storage found",
 	}
 
 	count, paths := countCursorWorkspaceStorage()
 	if count > 0 {
+		result.Status = "ok"
 		result.Used = strconv.Itoa(count)
 		result.Message = "Estimated from local Cursor workspace storage"
 		if osDebugEnabled() {
@@ -298,7 +299,7 @@ func parseCursorUsageResponse(body []byte) (UsageResult, error) {
 	result := UsageResult{
 		Provider: "cursor",
 		Period:   "current",
-		Used:     "0",
+		Used:     "n/a",
 		Limit:    "100",
 		Unit:     "percent",
 		Source:   "remote",
@@ -366,6 +367,9 @@ func parseCursorUsageResponse(body []byte) (UsageResult, error) {
 
 	if len(result.Buckets) == 0 && result.Used != "" && result.Used != "n/a" {
 		result.Buckets["current"] = result.Used
+	}
+	if len(result.Buckets) == 0 {
+		return noData(result, "No data: Cursor usage endpoint reported no usage"), nil
 	}
 
 	return result, nil

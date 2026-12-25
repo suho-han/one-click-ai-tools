@@ -154,7 +154,7 @@ func FetchMinimaxUsage(ctx context.Context) UsageResult {
 	}
 	result.SourceDetail = fmt.Sprintf("auth_source=%s", source)
 
-	endpoint := os.Getenv("OCT_MINIMAX_USAGE_ENDPOINT")
+	endpoint := endpointOverride("OCT_MINIMAX_USAGE_ENDPOINT")
 	if endpoint == "" {
 		endpoint = minimaxDefaultEndpoint()
 	}

@@ -61,6 +61,7 @@ var (
 	launchctlList = func(label string) (bool, error) {
 		return realLaunchctlList(label)
 	}
+	launchctlLastExitStatus = realLaunchctlLastExitStatus
 )
 
 func GetScheduler() (Scheduler, error) {

@@ -101,6 +101,7 @@ func TestMacOSDescribe_ReadsPlistFromHome(t *testing.T) {
 	t.Cleanup(func() { homeDirPath = origHome })
 	home := t.TempDir()
 	homeDirPath = func() (string, error) { return home, nil }
+	stubLastExitStatus(t, 0, false)
 
 	m := &MacOS{LabelPrefix: "com.oct"}
 

@@ -198,7 +198,7 @@ func detectNodePackageManagerFromInstalledBinary(path string) Manager {
 
 func versionFromBinary(ctx context.Context, t Tool) string {
 	for _, binary := range preferredBinaries(t) {
-		out, err := commandContextWithEnv(ctx, binary, "--version").Output()
+		out, err := probeOutput(commandContextWithEnv(ctx, binary, "--version"))
 		if err == nil {
 			return firstNonEmptyLine(string(out))
 		}

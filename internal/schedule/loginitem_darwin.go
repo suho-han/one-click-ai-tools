@@ -34,6 +34,8 @@ type LaunchItem struct {
 type LaunchItemState struct {
 	Installed bool
 	Loaded    bool
+	// Program is the executable the installed item starts.
+	Program string
 }
 
 // launchctlRun shells out to launchctl; a package var so tests can capture
@@ -168,6 +170,16 @@ func installLaunchItem(item LaunchItem) (string, error) {
 // ignored on purpose: the plist's absence is the source of truth, and the
 // item may simply not be loaded.
 func DisableLaunchItem(label string) error {
+	return removeLaunchItem(label, true)
+}
+
+// RemoveLaunchItem only removes the plist. A loaded job keeps running until
+// logout, and does not come back after it.
+func RemoveLaunchItem(label string) error {
+	return removeLaunchItem(label, false)
+}
+
+func removeLaunchItem(label string, unload bool) error {
 	if strings.TrimSpace(label) == "" {
 		return errors.New("launch item label is required")
 	}
@@ -176,7 +188,9 @@ func DisableLaunchItem(label string) error {
 		return err
 	}
 	plistPath := launchItemPath(home, label)
-	_, _ = launchctlRun("unload", plistPath)
+	if unload {
+		_, _ = launchctlRun("unload", plistPath)
+	}
 	if err := os.Remove(plistPath); err != nil && !os.IsNotExist(err) {
 		return err
 	}
@@ -194,13 +208,15 @@ func LaunchItemStatus(label string) (LaunchItemState, error) {
 		return LaunchItemState{}, err
 	}
 	state := LaunchItemState{}
-	if _, err := os.Stat(launchItemPath(home, label)); err != nil {
+	data, err := os.ReadFile(launchItemPath(home, label))
+	if err != nil {
 		if os.IsNotExist(err) {
 			return state, nil
 		}
 		return LaunchItemState{}, err
 	}
 	state.Installed = true
+	state.Program = plistProgram(data)
 	loaded, err := launchctlList(label)
 	if err != nil {
 		return LaunchItemState{}, err
