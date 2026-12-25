@@ -7,7 +7,7 @@ covers the overview; this page keeps the per-tab details.
 
 | Tab | Contents |
 | --- | --- |
-| Providers | tool selection, execution order, installed versions, agent-update schedule |
+| Providers | tool selection, execution order, installed versions, agent-update schedule, extra usage accounts |
 | Display | provider accent colors, menu bar display, refresh rate |
 | Alerts | global usage alert rules |
 | Automation | session refresh schedule; General: launch at login, share usage analytics |
@@ -68,6 +68,18 @@ Alert threshold sliders select 5% steps from 5% through 95%, then 99%. Select
 three windows; deselect it to edit only the three window-specific sliders. The
 checkbox choice persists across launches, but resets if an external
 configuration introduces divergent window values.
+
+## Accounts
+
+Providers includes an **Accounts** card for extra per-provider credential
+directories (`accounts.<provider>` in the config, same as
+`oct config account ...`). Supported providers are codex, kimi, qwen, and grok.
+Add, edit (name or home directory), or remove rows in the draft and click
+**Save changes**; removing an account only unregisters it from oct's config and
+leaves its credential directory on disk. Reserved `key`/`env` account entries
+are not shown or modified here. Rows already saved can open Terminal to
+reconnect through `oct menubar reconnect <provider>:<name>` for codex, kimi,
+and grok; unsaved rows enable reconnect only after Save.
 
 ## About and updates
 

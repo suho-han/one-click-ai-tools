@@ -13,7 +13,13 @@ import AppKit
 enum UsageRowMetrics {
     static let rowFontSize: CGFloat = 9
 
-    typealias ColumnWidths = (label: CGFloat, value: CGFloat, countdown: CGFloat)
+    struct ColumnWidths: Equatable {
+        let label: CGFloat
+        let value: CGFloat
+        let countdown: CGFloat
+
+        static let zero = ColumnWidths(label: 0, value: 0, countdown: 0)
+    }
 
     static func columnWidths(for providers: [ProviderCard]) -> ColumnWidths {
         var labels: [String] = []
@@ -30,7 +36,7 @@ enum UsageRowMetrics {
         }
         // +2pt headroom over the measured maximum so sub-pixel differences
         // between NSAttributedString sizing and SwiftUI Text never clip.
-        return (
+        return ColumnWidths(
             label: width(of: labels) + 2,
             value: width(of: values) + 2,
             countdown: width(of: countdowns) + 2

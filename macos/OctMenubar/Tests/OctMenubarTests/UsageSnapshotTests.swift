@@ -853,6 +853,8 @@ final class UsageSnapshotTests: XCTestCase {
             "agent_update_schedule",
             "agent_order",
             "alert",
+            "menubar_refresh_interval",
+            "accounts",
         ])
         XCTAssertEqual(Set(alert.keys), [
             "enabled",
@@ -1180,7 +1182,8 @@ final class UsageSnapshotTests: XCTestCase {
             autoRefreshLabel: "1m",
             providers: [
                 ProviderCard(name: "codex", status: .ok, metrics: [], message: nil),
-            ]
+            ],
+            rowColumnWidths: .zero
         )
         XCTAssertFalse(loaded.isPlaceholder, "a refreshed snapshot must not be flagged as placeholder")
     }

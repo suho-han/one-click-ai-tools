@@ -49,5 +49,6 @@ reviews:
     auto_incremental_review: true
     base_branches:
       - main
+      - "^dev$"
 chat:
   auto_reply: true

@@ -4,11 +4,21 @@
 
 ### 🌐 설치 (GitHub Releases)
 
+macOS/Linux:
+
 ```bash
 curl -fsSL https://raw.githubusercontent.com/suho-han/one-click-ai-tools/main/scripts/install.sh | sh
 ```
 
-OS/CPU에 맞는 바이너리를 checksum 검증 후 `~/.local/bin/oct`에 설치합니다. 터미널에서 실행하면 `oct config` → 메뉴바 헬퍼(macOS) → `oct -h` 순으로 이어지고, PATH에 `~/.local/bin`이 없으면 셸 설정 파일에 한 번만 추가합니다.
+OS/CPU에 맞는 바이너리를 checksum 검증 후 `~/.local/bin/oct`에 설치합니다. 터미널에서 실행하면 `oct config` → 메뉴바 헬퍼(macOS) → `oct -h` 순으로 이어지고, PATH에 `~/.local/bin`이 없으면 셸 설정 파일에 한 번만 추가합니다. 설치가 끝나면 저장소에 star를 남길지 묻습니다(기본 N). `gh`가 로그인되어 있으면 API로 바로 star 처리하고, 아니면 저장소 페이지를 엽니다. `OCT_INSTALL_ASK_STAR=0`으로 건너뛸 수 있습니다.
+
+Windows(PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/suho-han/one-click-ai-tools/main/scripts/install.ps1 | iex
+```
+
+OS/CPU에 맞는 릴리스 zip을 받아 SHA256 checksum과(`gh`가 있으면) attestation을 검증한 뒤 `%USERPROFILE%\.local\bin`에 `oct.exe`를 설치하고 사용자 PATH에 추가하며, 대화형 터미널이면 `oct config`를 실행합니다. `OCT_VERSION`, `OCT_INSTALL_DIR`, `OCT_INSTALL_SKIP_PATH=1`, `OCT_INSTALL_RUN_CONFIG=0`, `OCT_INSTALL_DRY_RUN=1`로 동작을 바꿀 수 있습니다.
 
 <details>
 <summary><b>🔧 설치 옵션 — 특정 버전 · 경로 변경 · 재설치</b></summary>

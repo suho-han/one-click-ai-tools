@@ -114,7 +114,9 @@ oct usage reconnect antigravity                       # sign in again using the 
 Notes:
 - In non-TTY environments (CI/pipes), output auto-switches to JSON.
 - `--compact` prints remaining percent in one line, for example `C-88% X-45% G-72%` (`Claude=C`, `Codex=X`, `Gemini/Antigravity=G`).
-- Alert logic applies when `--notify` is set or `usage_alert_enabled=true`.
+- Alert logic applies when `--notify` is set or `usage_alert_enabled=true`. `--no-alerts` skips alert evaluation for high-frequency callers.
+- `oct usage --json --watch [--interval 60s]` streams one single-line JSON snapshot per refresh as NDJSON. It refreshes on the interval (0 disables the ticker), on each `refresh` line on stdin, and exits when stdin reaches EOF. Alerts inside watch mode are evaluated at most every 5 minutes unless `--no-alerts` is passed. The macOS menubar keeps one watch process resident and sends `refresh` lines from its refresh timer.
+- Local Codex/Copilot/Qwen/Cursor scans keep per-provider offset/stamp caches under the user cache directory; Claude keychain and Copilot `gh auth token` probes use in-memory TTL caches only (no secrets on disk).
 - Selected providers are filtered by `enabled_tools`, and output order follows `agent_order`.
 - Claude Code falls back to parsing `claude --print /usage` for 5h/weekly quota when the OAuth API reports no utilization.
 - Codex usage may include `reset_credits` (unused rate-limit reset credits). In the menubar, the credit badge opens a confirmation before spending one. `oct usage reset-credit --provider codex[:account] --json` lists credits without spending; omit `--json` for an interactive confirmation, or pass `--yes` to spend non-interactively. Spending clears Codex rate-limit windows and cannot be undone.
@@ -226,6 +228,8 @@ reported reset (`bucket_resets`) is suppressed because the window refills first.
 `oct usage` shows the result as an `ETA` row on each card (`-` when unknown) and
 `--json` adds an optional `history` object per result
 (`{"burn_rate_per_hour":1.8,"eta_at":"...","samples":7}`).
+Without a forecast (fewer than 2 usable samples in 6 h) but with activity in the
+last 24 h, `history` is still present with `burn_rate_per_hour: 0`, `samples: 0`.
 
 Opt out per run with `--no-history` (no recording) or `--no-trend` (no ETA row,
 no `history` field), or globally with `OCT_USAGE_HISTORY=0`.

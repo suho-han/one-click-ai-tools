@@ -290,6 +290,18 @@ func isMenubarStopTarget(pid int, currentPID int, command string) bool {
 	return isOctMenubarInstanceCommand(fields)
 }
 
+// isConfiguredMenubarHelperCommand reports whether a command line runs exactly
+// the helper named by OCT_MENUBAR_HELPER_PATH, wherever it lives. It compares
+// the raw command because the path may contain spaces.
+func isConfiguredMenubarHelperCommand(command, helperPath string) bool {
+	helperPath = strings.TrimSpace(helperPath)
+	if helperPath == "" {
+		return false
+	}
+	helperPath = filepath.Clean(helperPath)
+	return command == helperPath || strings.HasPrefix(command, helperPath+" ")
+}
+
 // isMenubarHelperExecutablePath recognizes an installed helper bundle or a
 // bare helper beside a bin directory/Swift build, not any unrelated process
 // that merely happens to share the helper's basename.

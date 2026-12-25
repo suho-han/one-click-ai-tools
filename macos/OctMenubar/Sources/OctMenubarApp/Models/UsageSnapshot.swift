@@ -10,6 +10,9 @@ struct UsageSnapshot: Equatable {
     let nextRefreshLabel: String
     var autoRefreshLabel: String
     let providers: [ProviderCard]
+    /// Usage-row column widths measured once when the snapshot is built, so
+    /// SwiftUI body evaluations do not re-measure every provider row font.
+    let rowColumnWidths: UsageRowMetrics.ColumnWidths
 
     static let placeholder = UsageSnapshot(
         statusItemTitle: "oct",
@@ -23,7 +26,8 @@ struct UsageSnapshot: Equatable {
             ProviderCard(name: "codex", status: .loading, metrics: [], message: "Waiting for first refresh"),
             ProviderCard(name: "claude-code", status: .loading, metrics: [], message: "Refresh timer starts after launch"),
             ProviderCard(name: "commandcode", status: .loading, metrics: [], message: "Billing API usage loads after refresh"),
-        ]
+        ],
+        rowColumnWidths: .zero
     )
 
     static func error(message: String, refreshInterval: TimeInterval = 60) -> UsageSnapshot {
@@ -37,7 +41,8 @@ struct UsageSnapshot: Equatable {
             autoRefreshLabel: DurationFormatter.label(for: refreshInterval),
             providers: [
                 ProviderCard(name: "oct", status: .error, metrics: [], message: message),
-            ]
+            ],
+            rowColumnWidths: .zero
         )
     }
 
@@ -454,7 +459,8 @@ extension UsageSnapshot {
             lastRefreshLabel: formatter.string(from: refreshDate),
             nextRefreshLabel: formatter.string(from: refreshDate.addingTimeInterval(refreshInterval)),
             autoRefreshLabel: DurationFormatter.label(for: refreshInterval),
-            providers: providers
+            providers: providers,
+            rowColumnWidths: UsageRowMetrics.columnWidths(for: providers)
         )
     }
 

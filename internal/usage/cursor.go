@@ -394,20 +394,48 @@ func countCursorWorkspaceStorage() (int, []string) {
 	var paths []string
 	roots := cursorWorkspaceStorageRoots()
 
+	cache := cursorWorkspaceScanCache{}
+	_ = readUsageScanCache(cursorWorkspaceScanCachePath(), &cache)
+	if cache.Roots == nil {
+		cache.Roots = map[string]cursorWorkspaceRootEntry{}
+	}
+	next := cursorWorkspaceScanCache{Roots: make(map[string]cursorWorkspaceRootEntry, len(roots))}
+	changed := false
+
 	count := 0
 	for _, root := range roots {
+		info, err := os.Stat(root)
+		if err != nil || !info.IsDir() {
+			continue
+		}
+		if entry, ok := readCursorWorkspaceCount(root, info, cache); ok {
+			next.Roots[root] = entry
+			paths = append(paths, root)
+			count += entry.Count
+			continue
+		}
 		entries, err := os.ReadDir(root)
 		if err != nil {
 			continue
 		}
 		paths = append(paths, root)
+		rootCount := 0
 		for _, entry := range entries {
 			if entry.IsDir() {
-				count++
+				rootCount++
 			}
 		}
+		count += rootCount
+		next.Roots[root] = cursorWorkspaceRootEntry{
+			Inode:     usageFileInode(info),
+			ModTimeNs: info.ModTime().UnixNano(),
+			Count:     rootCount,
+		}
+		changed = true
 	}
-
+	if changed || len(next.Roots) != len(cache.Roots) {
+		writeUsageScanCache(cursorWorkspaceScanCachePath(), next)
+	}
 	return count, paths
 }
 

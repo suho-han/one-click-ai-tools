@@ -1,7 +1,6 @@
 package usage
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -148,6 +147,14 @@ func collectQwenUsage(qwenHome string, now time.Time) (int, string, bool) {
 	plan := ""
 	anyRecord := false
 
+	cache := qwenScanCache{}
+	_ = readUsageScanCache(qwenScanCachePath(), &cache)
+	if cache.Files == nil {
+		cache.Files = map[string]qwenScanCacheEntry{}
+	}
+	next := qwenScanCache{Files: make(map[string]qwenScanCacheEntry)}
+	changed := false
+
 	walkFn := func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil // unreadable subtree: skip, a usage estimate must not fail hard
@@ -163,35 +170,57 @@ func collectQwenUsage(qwenHome string, now time.Time) (int, string, bool) {
 		if matchErr != nil || !matched {
 			return nil
 		}
-		f, openErr := os.Open(path)
-		if openErr != nil {
+		info, statErr := d.Info()
+		if statErr != nil {
 			return nil
 		}
-		defer f.Close()
 
-		scanner := bufio.NewScanner(f)
-		scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
-		for scanner.Scan() {
-			line := strings.TrimSpace(scanner.Text())
-			if line == "" {
-				continue
-			}
-			var rec qwenUsageRecord
-			if json.Unmarshal([]byte(line), &rec) != nil {
-				continue
-			}
-			anyRecord = true
-			if plan == "" {
-				plan = qwenPlanLabel(rec.AuthType)
-			}
-			if qwenRecordDate(rec) == today {
-				count++
+		entry := cache.Files[path]
+		inode := usageFileInode(info)
+		if (entry.Inode != 0 && inode != 0 && entry.Inode != inode) ||
+			entry.Offset < 0 || entry.Offset > info.Size() {
+			// Rotated or truncated: every cached count belongs to the old
+			// file and must not be carried into the new one.
+			entry = qwenScanCacheEntry{}
+			changed = true
+		}
+		if entry.Offset < info.Size() {
+			offset, scanErr := scanJSONLFromOffset(path, entry.Offset, func(line []byte) {
+				var rec qwenUsageRecord
+				if json.Unmarshal(line, &rec) != nil {
+					return
+				}
+				entry.Any = true
+				if entry.Plan == "" {
+					entry.Plan = qwenPlanLabel(rec.AuthType)
+				}
+				if date := qwenRecordDate(rec); date != "" {
+					if entry.Dates == nil {
+						entry.Dates = map[string]int{}
+					}
+					entry.Dates[date]++
+				}
+			})
+			if scanErr == nil || offset > entry.Offset {
+				entry.Offset = offset
+				entry.Inode = inode
+				changed = true
 			}
 		}
+
+		next.Files[path] = entry
+		anyRecord = anyRecord || entry.Any
+		if plan == "" && entry.Plan != "" {
+			plan = entry.Plan
+		}
+		count += entry.Dates[today]
 		return nil
 	}
 
 	_ = filepath.WalkDir(qwenHome, walkFn)
+	if changed || len(next.Files) != len(cache.Files) {
+		writeUsageScanCache(qwenScanCachePath(), next)
+	}
 	return count, plan, anyRecord
 }
 

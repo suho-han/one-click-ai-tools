@@ -47,6 +47,47 @@ final class ConfigurationStore: ObservableObject {
     private var loadedFeedbackDismissal: Task<Void, Never>?
     /// Same guard for version checks: only the newest check may publish.
     private var versionCheckGeneration = 0
+    /// Fingerprint of the config file as of the last successful snapshot
+    /// fetch. Popover reopening on an unchanged file skips the `oct config
+    /// list` subprocess entirely.
+    private var configFileStamp: ConfigFileStamp?
+    private var hasCapturedConfigFileStamp = false
+
+    private struct ConfigFileStamp: Equatable {
+        let path: String
+        let exists: Bool
+        let modified: Date?
+        let size: UInt64
+        let inode: UInt64
+
+        static func capture(path: String) -> ConfigFileStamp {
+            let resolved = resolvePath(path)
+            guard let attrs = try? FileManager.default.attributesOfItem(atPath: resolved) else {
+                return ConfigFileStamp(path: resolved, exists: false, modified: nil, size: 0, inode: 0)
+            }
+            return ConfigFileStamp(
+                path: resolved,
+                exists: true,
+                modified: attrs[.modificationDate] as? Date,
+                size: (attrs[.size] as? NSNumber)?.uint64Value ?? 0,
+                inode: (attrs[.systemFileNumber] as? NSNumber)?.uint64Value ?? 0
+            )
+        }
+
+        static func resolvePath(_ path: String) -> String {
+            let home = FileManager.default.homeDirectoryForCurrentUser.path
+            if path == "$HOME" || path == "~" {
+                return home
+            }
+            if path.hasPrefix("$HOME/") {
+                return home + String(path.dropFirst("$HOME".count))
+            }
+            if path.hasPrefix("~/") {
+                return home + String(path.dropFirst(1))
+            }
+            return path
+        }
+    }
 
     init(service: OctCLIService = OctCLIService(), snapshot: ConfigurationSnapshot? = nil) {
         self.service = service
@@ -66,18 +107,39 @@ final class ConfigurationStore: ObservableObject {
     /// Keeps the last known configuration on failure.
     @discardableResult
     func reload() async -> ConfigurationSnapshot? {
+        if hasCapturedConfigFileStamp, let snapshot {
+            let current = ConfigFileStamp.capture(path: currentConfigFilePath())
+            if current == configFileStamp {
+                return snapshot
+            }
+        }
         let generation = loadGeneration + 1
         loadGeneration = generation
         do {
             let fresh = try await service.fetchConfigurationSnapshot()
             guard generation == loadGeneration else { return snapshot }
             snapshot = fresh
+            rememberConfigFile(fresh.configFile)
             return fresh
         } catch {
             guard generation == loadGeneration else { return snapshot }
             feedback = .error(error.localizedDescription)
             return snapshot
         }
+    }
+
+    private func currentConfigFilePath() -> String {
+        if let configFile = snapshot?.configFile, !configFile.isEmpty {
+            return configFile
+        }
+        return FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".oct/config.yaml").path
+    }
+
+    private func rememberConfigFile(_ path: String) {
+        let target = path.isEmpty ? currentConfigFilePath() : path
+        configFileStamp = ConfigFileStamp.capture(path: target)
+        hasCapturedConfigFileStamp = true
     }
 
     /// User-triggered load in settings: refreshes snapshot and draft with
@@ -94,6 +156,7 @@ final class ConfigurationStore: ObservableObject {
             let fresh = try await service.fetchConfigurationSnapshot(probeVersions: true)
             guard generation == loadGeneration else { return }
             snapshot = fresh
+            rememberConfigFile(fresh.configFile)
             draft = ConfigurationDraft(snapshot: fresh)
             feedback = .success("Loaded configuration.")
             loadedFeedbackDismissal = Task { [weak self] in
@@ -136,6 +199,7 @@ final class ConfigurationStore: ObservableObject {
         do {
             let fresh = try await service.fetchConfigurationSnapshot(probeVersions: true)
             snapshot = fresh
+            rememberConfigFile(fresh.configFile)
             draft = ConfigurationDraft(snapshot: fresh)
             feedback = .success("Saved.")
         } catch {
@@ -147,6 +211,19 @@ final class ConfigurationStore: ObservableObject {
         guard let snapshot else { return }
         draft = ConfigurationDraft(snapshot: snapshot)
         feedback = .informational("Reverted to the last loaded configuration.")
+    }
+
+    /// Opens Terminal to re-run the login command for one registered account,
+    /// mirroring the menu bar's Re-auth action. The CLI resolves the account
+    /// from the saved config, so callers trigger this from saved rows rather
+    /// than uncommitted draft edits.
+    func reconnectAccount(_ account: ConfigAccount) async {
+        do {
+            try await service.reconnectInTerminal(provider: account.label)
+            feedback = .informational("Opened Terminal to reconnect \(account.label).")
+        } catch {
+            feedback = .error("Failed to reconnect \(account.label): \(error.localizedDescription)")
+        }
     }
 
     /// Reads the launch-at-login registration. Kept out of loadDraft so a

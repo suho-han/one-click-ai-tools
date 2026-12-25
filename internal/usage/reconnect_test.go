@@ -17,6 +17,9 @@ import (
 
 func TestReconnectRequiresRejectedCLIManagedCredential(t *testing.T) {
 	home := isolateCredentialHome(t)
+	// The copilot case caches the stub gh token package-wide.
+	resetCopilotGhTokenCache()
+	t.Cleanup(resetCopilotGhTokenCache)
 	viper.Reset()
 	t.Cleanup(viper.Reset)
 	t.Setenv("PATH", home)

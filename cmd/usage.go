@@ -191,6 +191,9 @@ Legacy aliases 'gemini' and 'gemini-cli' still map to 'agy' for compatibility.`,
 		snapshotPath, _ := cmd.Flags().GetString("snapshot-path")
 		noHistory, _ := cmd.Flags().GetBool("no-history")
 		noTrend, _ := cmd.Flags().GetBool("no-trend")
+		noAlerts, _ := cmd.Flags().GetBool("no-alerts")
+		watchMode, _ := cmd.Flags().GetBool("watch")
+		watchInterval, _ := cmd.Flags().GetDuration("interval")
 
 		outputMode, err := resolveUsageOutputMode(jsonMode, compactMode, format)
 		if err != nil {
@@ -198,6 +201,28 @@ Legacy aliases 'gemini' and 'gemini-cli' still map to 'agy' for compatibility.`,
 		}
 		if fromSnapshot && outputMode == "" {
 			return fmt.Errorf("--from-snapshot requires an explicit --format (waybar, polybar, swiftbar, json, or compact)")
+		}
+		if watchMode {
+			if outputMode != "json" {
+				return fmt.Errorf("--watch requires --json")
+			}
+			if fromSnapshot {
+				return fmt.Errorf("--watch cannot be combined with --from-snapshot")
+			}
+			return runUsageWatch(cmd.Context(), cmd, usageWatchOptions{
+				interval:      watchInterval,
+				alertInterval: usageWatchAlertInterval,
+				noHistory:     noHistory,
+				noTrend:       noTrend,
+				noAlerts:      noAlerts,
+				notify:        notifyMode,
+				stdin:         os.Stdin,
+				stdout:        os.Stdout,
+				stderr:        cmd.ErrOrStderr(),
+				now:           time.Now,
+				fetch:         usageFetcher,
+				alert:         maybeSendUsageAlerts,
+			})
 		}
 
 		isTTY := false
@@ -225,7 +250,9 @@ Legacy aliases 'gemini' and 'gemini-cli' still map to 'agy' for compatibility.`,
 				if err != nil {
 					return fmt.Errorf("fetch usage: %w", err)
 				}
-				maybeSendUsageAlerts(cmd, results, notifyMode)
+				if !noAlerts {
+					maybeSendUsageAlerts(cmd, results, notifyMode)
+				}
 				trends = recordAndLoadTrends(cmd, results, noHistory, noTrend)
 			}
 			if outputMode == "json" {
@@ -266,7 +293,9 @@ Legacy aliases 'gemini' and 'gemini-cli' still map to 'agy' for compatibility.`,
 		}
 
 		if len(fm.results) > 0 {
-			maybeSendUsageAlerts(cmd, fm.results, notifyMode)
+			if !noAlerts {
+				maybeSendUsageAlerts(cmd, fm.results, notifyMode)
+			}
 			trends := recordAndLoadTrends(cmd, fm.results, noHistory, noTrend)
 			if noTrend {
 				usage.PrintTable(fm.results)
@@ -330,6 +359,9 @@ func init() {
 	usageCmd.Flags().Bool("json", false, "Output in JSON format")
 	usageCmd.Flags().Bool("compact", false, "Output compact remaining usage (C-45% X-25%)")
 	usageCmd.Flags().Bool("notify", false, "Send usage alerts based on threshold/cooldown rules")
+	usageCmd.Flags().Bool("no-alerts", false, "Skip usage alert evaluation (for high-frequency callers that alert separately)")
+	usageCmd.Flags().Bool("watch", false, "Stream NDJSON snapshots (requires --json); refreshes on --interval and 'refresh' lines on stdin, exits on stdin EOF")
+	usageCmd.Flags().Duration("interval", 60*time.Second, "Periodic refresh interval for --watch (0 disables periodic refresh)")
 	usageCmd.Flags().String("format", "", "Structured output mode: json, compact, waybar, polybar, or swiftbar (overrides --json/--compact; statusline formats show remaining usage and hide providers without data)")
 	usageCmd.Flags().Bool("from-snapshot", false, "Render from the last 'oct monitor' snapshot instead of fetching live (requires --format)")
 	usageCmd.Flags().Bool("no-history", false, "Do not record this run in ~/.oct/state/usage-history.jsonl (also OCT_USAGE_HISTORY=0)")

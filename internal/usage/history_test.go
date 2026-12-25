@@ -229,3 +229,22 @@ func TestComputeTrendsActivity(t *testing.T) {
 		t.Fatalf("claude-code trend = %+v, want nil", got[1])
 	}
 }
+
+func TestComputeTrendsActivityWithoutBurn(t *testing.T) {
+	// A polling gap longer than the burn window leaves one sample in it: no
+	// forecast, but the 24h activity is still valid.
+	samples := []HistorySample{
+		windowSample(t0.Add(-12*time.Hour), "codex", "7d", 10),
+		windowSample(t0.Add(-8*time.Hour), "codex", "7d", 30),
+		windowSample(t0, "codex", "7d", 30),
+	}
+	got := ComputeTrends(samples, []UsageResult{
+		{Provider: "codex", Buckets: map[string]string{"7d": "30"}},
+	}, t0)[0]
+	if got == nil || *got != (HistoryTrend{Activity24h: 20}) {
+		t.Fatalf("trend = %+v, want only activity 20", got)
+	}
+	if eta := formatETA(got, t0); eta != "-" {
+		t.Fatalf("formatETA = %q, want -", eta)
+	}
+}

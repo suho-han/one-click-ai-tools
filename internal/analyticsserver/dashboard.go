@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"html/template"
 	"net/http"
+	"net/url"
 	"strings"
+	"time"
 )
 
 type countRow struct {
@@ -37,6 +39,8 @@ type retentionRow struct {
 }
 type installationRow struct {
 	ID        string
+	Tag       string
+	Version   string
 	LastSeen  string
 	Providers string
 	Device    string
@@ -78,7 +82,7 @@ func (s *Service) DashboardHandler() http.Handler {
 				return
 			}
 			if r.URL.RawQuery != "" {
-				http.Error(w, "invalid dashboard request", http.StatusBadRequest)
+				s.previewRangeDeletion(w, r)
 				return
 			}
 			data, err := s.statistics()
@@ -96,14 +100,28 @@ func (s *Service) DashboardHandler() http.Handler {
 				return
 			}
 			r.Body = http.MaxBytesReader(w, r.Body, 1024)
-			if err := r.ParseForm(); err != nil || len(r.PostForm) != 2 ||
+			if err := r.ParseForm(); err != nil ||
 				len(r.PostForm["csrf"]) != 1 || len(r.PostForm["confirm"]) != 1 ||
-				subtle.ConstantTimeCompare([]byte(r.PostForm.Get("csrf")), []byte(s.clearCSRF)) != 1 ||
-				r.PostForm.Get("confirm") != "DELETE ALL" {
+				subtle.ConstantTimeCompare([]byte(r.PostForm.Get("csrf")), []byte(s.clearCSRF)) != 1 {
 				http.Error(w, "invalid confirmation", http.StatusForbidden)
 				return
 			}
-			if err := s.clearRecords(); err != nil {
+			var err error
+			switch {
+			case len(r.PostForm) == 2 && r.PostForm.Get("confirm") == "DELETE ALL":
+				err = s.clearRecords()
+			case len(r.PostForm) == 4 && r.PostForm.Get("confirm") == "DELETE RANGE":
+				start, end, ok := deletionRange(r.PostForm)
+				if !ok {
+					http.Error(w, "provide a UTC start earlier than the end", http.StatusBadRequest)
+					return
+				}
+				err = s.clearRecordsInRange(start, end)
+			default:
+				http.Error(w, "invalid confirmation", http.StatusForbidden)
+				return
+			}
+			if err != nil {
 				http.Error(w, "dashboard unavailable", http.StatusServiceUnavailable)
 				return
 			}
@@ -113,6 +131,51 @@ func (s *Service) DashboardHandler() http.Handler {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		}
 	})
+}
+
+const dashboardTimeLayout = "2006-01-02T15:04:05"
+
+func deletionRange(values url.Values) (string, string, bool) {
+	if len(values["start"]) != 1 || len(values["end"]) != 1 {
+		return "", "", false
+	}
+	// datetime-local omits the seconds when they are zero. Its values have no
+	// timezone, so interpret them as UTC to match the dashboard.
+	parse := func(value string) (time.Time, error) {
+		if len(value) == len("2006-01-02T15:04") {
+			value += ":00"
+		}
+		return time.Parse(dashboardTimeLayout, value)
+	}
+	start, startErr := parse(values.Get("start"))
+	end, endErr := parse(values.Get("end"))
+	if startErr != nil || endErr != nil || start.Nanosecond() != 0 || end.Nanosecond() != 0 || !start.Before(end) {
+		return "", "", false
+	}
+	return start.Format(time.RFC3339), end.Format(time.RFC3339), true
+}
+
+func (s *Service) previewRangeDeletion(w http.ResponseWriter, r *http.Request) {
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil || len(query) != 3 || len(query["confirm"]) != 1 || query.Get("confirm") != "range" {
+		http.Error(w, "invalid dashboard request", http.StatusBadRequest)
+		return
+	}
+	start, end, ok := deletionRange(query)
+	if !ok {
+		http.Error(w, "provide a UTC start earlier than the end", http.StatusBadRequest)
+		return
+	}
+	var data struct {
+		CSRF, Start, End string
+		Events           int64
+	}
+	data.CSRF, data.Start, data.End = s.clearCSRF, strings.TrimSuffix(start, "Z"), strings.TrimSuffix(end, "Z")
+	if err := s.db.QueryRow("SELECT COUNT(*) FROM events WHERE timestamp >= ? AND timestamp < ?", start, end).Scan(&data.Events); err != nil {
+		http.Error(w, "dashboard unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	_ = rangeConfirmationTemplate.Execute(w, data)
 }
 
 // Read rows to completion before starting another query: one SQLite connection
@@ -251,16 +314,19 @@ func (s *Service) statistics() (dashboard, error) {
 	if err = finishRows(rows, err); err != nil {
 		return d, err
 	}
-	rows, err = s.db.Query(`SELECT i.distinct_id, i.last_seen, i.providers, i.device_family, i.os, i.arch,
+	rows, err = s.db.Query(`SELECT i.distinct_id, COALESCE(t.tag, ''), i.last_seen, i.providers, i.device_family, i.os, i.arch,
+		COALESCE((SELECT version FROM events e WHERE e.distinct_id=i.distinct_id AND e.event='oct_command_started'
+			ORDER BY e.timestamp DESC, e.rowid DESC LIMIT 1), ''),
 		(SELECT COUNT(*) FROM events e WHERE e.distinct_id=i.distinct_id AND e.event='oct_command_started')
-		FROM installations i ORDER BY i.last_seen DESC, i.distinct_id LIMIT 100`)
+		FROM installations i LEFT JOIN installation_tags t ON t.distinct_id=i.distinct_id
+		ORDER BY i.last_seen DESC, i.distinct_id LIMIT 100`)
 	if err != nil {
 		return d, err
 	}
 	for rows.Next() {
 		var v installationRow
 		var selected, osName, arch string
-		if err = rows.Scan(&v.ID, &v.LastSeen, &selected, &v.Device, &osName, &arch, &v.Commands); err != nil {
+		if err = rows.Scan(&v.ID, &v.Tag, &v.LastSeen, &selected, &v.Device, &osName, &arch, &v.Version, &v.Commands); err != nil {
 			break
 		}
 		var providers []string
@@ -298,6 +364,10 @@ h1,h2{margin-top:2rem}table{border-collapse:collapse;width:100%;margin-bottom:2r
 th,td{padding:.55rem .7rem;border:1px solid #d5dce4;text-align:left}th{background:#e9eef4}
 </style></head><body><h1>oct usage analytics</h1>
 <form action="/oct-analytics" method="get"><button type="submit" name="confirm" value="clear">Clear usage records…</button></form>
+<form action="/oct-analytics" method="get">
+<label>Start (UTC) <input type="datetime-local" step="1" name="start" required></label>
+<label>End (UTC, exclusive) <input type="datetime-local" step="1" name="end" required></label>
+<button type="submit" name="confirm" value="range">Review usage deletion…</button></form>
 <p>Observed installations, not people. Events and installation observations are retained for 90 days. Opt-outs and undelivered events are absent. Weekly returning means an installation with a started event in both this UTC Monday-start week and the previous week. Durations are nearest-rank percentiles. Provider counts show installations with an explicit latest selection, not AI requests or consumed tokens. Device families omit hostnames and serial numbers.</p>
 <h2>Started commands by source</h2><table><tr><th>Command</th><th>Source</th><th>Started</th></tr>{{range .Commands}}<tr><td>{{.First}}</td><td>{{.Second}}</td><td>{{.Count}}</td></tr>{{end}}</table>
 <h2>Finished outcomes by version</h2><table><tr><th>Command</th><th>Version</th><th>Success</th><th>Failure</th></tr>{{range .Outcomes}}<tr><td>{{.Command}}</td><td>{{.Version}}</td><td>{{.Success}}</td><td>{{.Failure}}</td></tr>{{end}}</table>
@@ -307,7 +377,7 @@ th,td{padding:.55rem .7rem;border:1px solid #d5dce4;text-align:left}th{backgroun
 <h2>Observed weekly returning installations</h2><table><tr><th>Week starting Monday</th><th>Active</th><th>Returning from prior week</th></tr>{{range .Retention}}<tr><td>{{.Week}}</td><td>{{.Active}}</td><td>{{.Returning}}</td></tr>{{end}}</table>
 <h2>Selected providers — installations</h2><table><tr><th>Provider</th><th>Installations</th></tr>{{range .Providers}}<tr><td>{{.Period}}</td><td>{{.Count}}</td></tr>{{end}}</table>
 <h2>Device families — installations</h2><table><tr><th>Device family</th><th>Installations</th></tr>{{range .Devices}}<tr><td>{{.Period}}</td><td>{{.Count}}</td></tr>{{end}}</table>
-<h2>Installations (100 most recently seen)</h2><table><tr><th>Installation</th><th>Latest UTC</th><th>Selected providers</th><th>Device</th><th>OS/arch</th><th>Started commands</th></tr>{{range .Installations}}<tr><td>{{.ID}}</td><td>{{.LastSeen}}</td><td>{{.Providers}}</td><td>{{.Device}}</td><td>{{.Platform}}</td><td>{{.Commands}}</td></tr>{{end}}</table>
+<h2>Installations (100 most recently seen)</h2><table><tr><th>Installation</th><th>Tag</th><th>Latest version</th><th>Latest UTC</th><th>Selected providers</th><th>Device</th><th>OS/arch</th><th>Started commands</th></tr>{{range .Installations}}<tr><td>{{.ID}}</td><td>{{.Tag}}</td><td>{{if .Version}}{{.Version}}{{else}}Unknown{{end}}</td><td>{{.LastSeen}}</td><td>{{.Providers}}</td><td>{{.Device}}</td><td>{{.Platform}}</td><td>{{.Commands}}</td></tr>{{end}}</table>
 </body></html>`))
 
 var clearConfirmationTemplate = template.Must(template.New("clear-confirmation").Parse(`<!doctype html>
@@ -317,4 +387,15 @@ var clearConfirmationTemplate = template.Must(template.New("clear-confirmation")
 <p>This permanently deletes stored command events and installation observations. It does not remove submitted feedback or installation IDs on users' devices; new runs can appear again.</p>
 <form action="/oct-analytics" method="post"><input type="hidden" name="csrf" value="{{.}}">
 <button type="submit" name="confirm" value="DELETE ALL">Delete usage records</button></form>
+<p><a href="/oct-analytics">Cancel</a></p></body></html>`))
+
+var rangeConfirmationTemplate = template.Must(template.New("range-confirmation").Parse(`<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Delete oct usage records in range</title><style>body{font:16px system-ui,sans-serif;max-width:760px;margin:2rem auto;padding:0 1rem}</style></head>
+<body><h1>Delete usage records in this time range?</h1>
+<p>{{.Start}} UTC through {{.End}} UTC (end excluded). Currently matching {{.Events}} command events.</p>
+<p>This permanently deletes usage events in the range and updates affected installation observations. Submitted feedback is kept.</p>
+<form action="/oct-analytics" method="post"><input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="hidden" name="start" value="{{.Start}}"><input type="hidden" name="end" value="{{.End}}">
+<button type="submit" name="confirm" value="DELETE RANGE">Delete usage records in range</button></form>
 <p><a href="/oct-analytics">Cancel</a></p></body></html>`))
