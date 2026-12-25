@@ -26,12 +26,22 @@
 #   makes `scripts/release-package.sh auto` safe to wire into CI on every
 #   push to main: a docs typo fix doesn't cut a public release.
 #
-# Usage: bash scripts/next-version.sh
+# Betas: "beta" prints the next prerelease of that same version instead, for
+#   example v0.1.14-beta.1 after v0.1.13, then v0.1.14-beta.2. A beta of an
+#   already released version would sort below it, so nobody would be offered it.
+#
+# Usage: bash scripts/next-version.sh [beta]
 #        VERSION="$(bash scripts/next-version.sh)"
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
+
+CHANNEL="${1:-stable}"
+if [[ "$CHANNEL" != "stable" && "$CHANNEL" != "beta" ]]; then
+  echo "Usage: bash scripts/next-version.sh [beta]" >&2
+  exit 1
+fi
 
 BASELINE="$(git for-each-ref --sort=-creatordate --format '%(refname:short)' refs/tags \
   | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)"
@@ -116,6 +126,10 @@ if [[ "$releasable" -eq 0 ]]; then
 fi
 
 NEXT="v${MAJOR}.${MINOR}.${PATCH}"
+if [[ "$CHANNEL" == "beta" ]]; then
+  LAST_BETA="$(git tag --list "${NEXT}-beta.*" | sed -n 's/.*-beta\.\([0-9][0-9]*\)$/\1/p' | sort -n | tail -1)"
+  NEXT="${NEXT}-beta.$((${LAST_BETA:-0} + 1))"
+fi
 
 if git rev-parse -q --verify "refs/tags/${NEXT}" >/dev/null; then
   echo "ERROR: computed tag ${NEXT} already exists locally" >&2

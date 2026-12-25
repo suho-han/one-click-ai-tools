@@ -63,29 +63,29 @@ All spacing derives from a base of 4px.
 
 ### Grid
 - Popover width: 640px
-- Popover max height: 620px
+- Popover height follows its content; the provider list scrolls beyond 460px
 - Provider grid: two columns with 10-12px gutters
 
 ### Rules
-- Popover content must scroll vertically when content exceeds the max height.
+- Only the provider list scrolls. The header and the actions stay visible, also while loading.
 - Never rely on screen-height clipping to reveal actions.
 
 ## 5. Components
 
 ### Menubar popover
-- **Structure**: scrollable root containing header, providers, and actions.
+- **Structure**: header, scrolling provider list, and actions.
 - **Variants**: loading, normal, warning/error provider states.
 - **Spacing**: 16px root padding, 12-16px section spacing.
-- **States**: refresh button disabled while refreshing; settings and quit remain visible via scroll.
+- **States**: refresh button disabled while refreshing; settings, restart and quit are always visible.
 - **Accessibility**: native SwiftUI buttons and system colors.
 - **Motion**: native popover animation only.
 
 ### Provider card
-- **Structure**: status dot, provider name, badge, metric chips, plan strip, optional message.
+- **Structure**: logo or status dot, provider name, plan, badge, one row per usage window, then the problem and the next step when there is one.
 - **Variants**: provider accent colors on/off.
 - **Spacing**: 10px inner padding, 6px vertical rhythm.
-- **States**: semantic status badge tint.
-- **Accessibility**: text remains real SwiftUI content, not image-rendered.
+- **States**: semantic status badge tint. After a failed fetch the last measured usage stays, dimmed and with its time.
+- **Accessibility**: text remains real SwiftUI content, not image-rendered. The monthly window reads "Month", never "1m".
 - **Motion**: none.
 
 ## 6. Motion & Interaction
@@ -110,7 +110,7 @@ Use tonal-shift with system colors. The popover background is `windowBackgroundC
 
 ### Brief, personas, and taste constraints
 
-- **Brief**: let a macOS user adjust appearance, persistent `oct` configuration, and terminal-only utility actions without having to scan one long form.
+- **Brief**: let a macOS user adjust appearance and persistent `oct` configuration without having to scan one long form.
 - **Primary persona**: a developer making a quick, low-risk preference change between work sessions; the selected tab and save state must be immediately clear.
 - **Accessibility persona**: a keyboard and VoiceOver user; native tab controls, real text labels, visible disabled states, and inline outcome messages are required.
 - **Taste constraint**: retain the quiet, factual macOS utility character. Use native controls and tonal system surfaces; no decorative gradients, custom hover effects, or non-semantic motion.
@@ -125,7 +125,7 @@ Use tonal-shift with system colors. The popover background is `windowBackgroundC
 ### Primitives
 
 #### Settings tabs
-- **Structure**: three native SwiftUI button tabs: General, Configuration, and Tools.
+- **Structure**: native SwiftUI button tabs: Providers, Display, Alerts, Automation, and About.
 - **Variants**: selected and unselected native system states.
 - **States**: the active tab always exposes its task-specific content; switching tabs never discards an in-progress configuration draft.
 - **Accessibility**: each tab has a text label and SF Symbol, works with native keyboard focus, and announces selection through SwiftUI.
@@ -137,19 +137,13 @@ Use tonal-shift with system colors. The popover background is `windowBackgroundC
 - **States**: default, loading, disabled, validation warning, and success/error message.
 - **Accessibility**: all controls retain native SwiftUI semantics; supporting copy and messages remain selectable text rather than image-rendered content.
 
-#### Settings action tile
-- **Structure**: an SF Symbol, title, and plain-language description in a two-column grid.
-- **States**: default, keyboard focus, pressed, and inline launch result. Disabled only when an action cannot be initiated.
-- **Accessibility**: the full visible label is the button label; icon is supplemental.
-
 ### Interaction and feedback
 
-- Loading, saving, validation, success, and failure states appear inline in the Configuration tab without moving the active controls.
-- Save is unavailable until at least one provider is enabled; the warning explains the constraint where it occurs.
-- Revert restores the last loaded configuration without leaving the Configuration tab.
-- Terminal actions state that they open Terminal before launch and report the launch result inline.
+- Loading, saving, validation, success, and failure states appear below the scrolling tab content.
+- Reopening the window never drops unsaved edits.
+- Revert restores the last loaded configuration without leaving the tab.
+- Sign-in actions open Terminal and report the launch result in the same place.
 
 ### Accepted design debt and handoff
 
-- Configuration load and save currently call the CLI synchronously. The existing loading/saving state prevents ambiguous interaction, but a future service-layer async conversion should prevent a slow local executable from briefly blocking the Settings window.
 - Validate keyboard tab traversal, VoiceOver labels, and light/dark rendering after each Settings change. The owner is the macOS menubar surface.

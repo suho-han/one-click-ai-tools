@@ -15,6 +15,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
+	"github.com/suho-han/one-click-ai-tools/internal/schedule"
 	"github.com/suho-han/one-click-ai-tools/internal/update"
 	"github.com/suho-han/one-click-ai-tools/internal/usage"
 	"golang.org/x/term"
@@ -30,7 +31,21 @@ func writeConfig() error {
 		configPath = filepath.Join(home, ".oct", "config.yaml")
 	}
 
+	// Spell out what an empty list meant before the version changes its meaning.
+	if viper.GetInt("config_version") < update.ConfigVersion {
+		saved := withoutEnv(viper.GetViper())
+		if saved.IsSet("enabled_tools") && len(splitConfigEntries(saved.GetStringSlice("enabled_tools"))) == 0 {
+			viper.Set("enabled_tools", []string{update.AllTools})
+		}
+		viper.Set("config_version", update.ConfigVersion)
+	}
 	return writeViperConfigAtomic(configPath)
+}
+
+// setEnabledTools replaces the selection. An empty list enables nothing.
+func setEnabledTools(tools []string) {
+	viper.Set("enabled_tools", tools)
+	viper.Set("config_version", update.ConfigVersion)
 }
 
 // writeViperConfigAtomic serializes viper's config to a temp file in the
@@ -38,7 +53,34 @@ func writeConfig() error {
 // so the temp file is created owner-only instead of relying on a post-write
 // chmod, and the rename keeps a crash from leaving a truncated config.yaml.
 func writeViperConfigAtomic(configPath string) error {
-	return writeViperConfigAtomicFrom(configPath, viper.GetViper())
+	return writeViperConfigAtomicFrom(configPath, settingsToSave(viper.GetViper(), configPath))
+}
+
+// withoutEnv returns a read-only view of settings that ignores OCT_* variables.
+func withoutEnv(settings *viper.Viper) *viper.Viper {
+	view := *settings
+	view.SetEnvPrefix("=") // no variable name can contain "="
+	return &view
+}
+
+// settingsToSave leaves out values that come from OCT_* variables. Those hold
+// for this run only, so the file keeps its own value, or none. A value set by
+// the command itself is saved even when a variable has the same one.
+func settingsToSave(settings *viper.Viper, configPath string) *viper.Viper {
+	file := viper.New()
+	file.SetConfigFile(configPath)
+	_ = file.ReadInConfig() // a missing file has no values to keep
+	saved := withoutEnv(settings)
+	out := viper.New()
+	for _, key := range settings.AllKeys() {
+		value := saved.Get(key)
+		fromEnv := fmt.Sprint(settings.Get(key)) != fmt.Sprint(value)
+		if fromEnv && !file.IsSet(key) {
+			continue
+		}
+		out.Set(key, value)
+	}
+	return out
 }
 
 func writeViperConfigAtomicFrom(configPath string, settings *viper.Viper) error {
@@ -93,17 +135,16 @@ func splitConfigEntries(values []string) []string {
 }
 
 func runInteractiveConfig(ctx context.Context, out io.Writer) ([]string, []string, bool, *pendingAccountAction, error) {
-	enabledTools := viper.GetStringSlice("enabled_tools")
+	enabledTools := update.ConfiguredTools()
 	agentOrder := viper.GetStringSlice("agent_order")
-	// Existing configs with no enabled_tools still mean "all installable
-	// tools"; only a fresh install (no config file yet) starts with none
-	// checked. Preserve the old view for an existing config while giving the
-	// installer's first-run prompt an empty selection.
-	if len(enabledTools) == 0 && existingConfigFile() {
-		orderedTools := update.GetOrderedTools(agentOrder)
-		enabledTools = make([]string, 0, len(orderedTools))
-		for _, tool := range orderedTools {
-			enabledTools = append(enabledTools, tool.BinaryName)
+	// A fresh install (no config file yet) starts with none checked, so the
+	// installer's first-run prompt opens with an empty selection.
+	if update.AllToolsEnabled(enabledTools) {
+		enabledTools = []string{}
+		if existingConfigFile() {
+			for _, tool := range update.GetOrderedTools(agentOrder) {
+				enabledTools = append(enabledTools, tool.BinaryName)
+			}
 		}
 	}
 	model := newConfigModel(enabledTools, agentOrder)
@@ -419,11 +460,19 @@ func printSummaryContent(content string) {
 	fmt.Printf("  %s\n", content)
 }
 
+// configPickerAvailable is swappable in tests, which run without a terminal.
+var configPickerAvailable = func(cmd *cobra.Command) bool {
+	return isTerminalPrompt(cmd.InOrStdin(), cmd.OutOrStdout())
+}
+
 var configCmd = &cobra.Command{
 	Use:     "config",
 	GroupID: "manage",
 	Short:   "⚙️ Manage configuration (interactive selection if no sub-command)",
 	RunE: func(cmd *cobra.Command, args []string) error {
+		if !configPickerAvailable(cmd) {
+			return errors.New("the interactive picker needs a terminal; use oct config list or oct config set")
+		}
 		newEnabledTools, newOrder, cancelled, action, err := runInteractiveConfig(cmd.Context(), cmd.OutOrStdout())
 		if err != nil {
 			return fmt.Errorf("configuration prompt failed: %w", err)
@@ -449,13 +498,8 @@ var configCmd = &cobra.Command{
 		oldOrder := viper.GetStringSlice("agent_order")
 		newEnabledTools = appendStandaloneEntries(newEnabledTools, viper.GetStringSlice("enabled_tools"))
 		newEnabledTools = appendStandaloneEntries(newEnabledTools, oldOrder)
-		if len(newEnabledTools) == 0 {
-			// Writing enabled_tools:[] means "every installable tool", so an
-			// empty confirmation must fail instead of silently enabling all.
-			return fmt.Errorf("no provider selected (enabled_tools must include at least one provider)")
-		}
 		newOrder = mergeStandaloneIntoOrder(newOrder, oldOrder)
-		viper.Set("enabled_tools", newEnabledTools)
+		setEnabledTools(newEnabledTools)
 		viper.Set("agent_order", newOrder)
 		if err := writeConfig(); err != nil {
 			return fmt.Errorf("failed to write config: %w", err)
@@ -477,15 +521,24 @@ var configSetCmd = &cobra.Command{
 }
 
 var configSetToolsCmd = &cobra.Command{
-	Use:   "tools <tool1,tool2,...>",
+	Use:   "tools <tool1,tool2,...|all|none>",
 	Short: "Set enabled tools",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		// splitConfigEntries tolerates empty parts ("a,,b", trailing comma)
 		// like every other enabled_tools consumer.
 		tools := splitConfigEntries([]string{args[0]})
-		var validTools []string
+		if len(tools) == 1 && strings.EqualFold(tools[0], "none") {
+			tools = nil
+		} else if len(tools) == 0 {
+			return fmt.Errorf("no tool provided (use none to disable every tool)")
+		}
+		validTools := []string{}
 		for _, tool := range tools {
+			if strings.EqualFold(tool, update.AllTools) {
+				validTools = append(validTools, update.AllTools)
+				continue
+			}
 			found := false
 			for _, t := range update.Tools {
 				if t.MatchesName(tool) {
@@ -506,13 +559,7 @@ var configSetToolsCmd = &cobra.Command{
 				return fmt.Errorf("unknown tool: %s", tool)
 			}
 		}
-		if len(validTools) == 0 {
-			// An all-empty argument must not silently write enabled_tools:[],
-			// which means "every installable tool enabled".
-			return fmt.Errorf("no tool provided (enabled_tools must include at least one provider)")
-		}
-
-		viper.Set("enabled_tools", validTools)
+		setEnabledTools(validTools)
 		if err := writeConfig(); err != nil {
 			return fmt.Errorf("failed to write config: %w", err)
 		}
@@ -558,15 +605,29 @@ var configSetTelemetryEnabledCmd = &cobra.Command{
 
 var configResetCmd = &cobra.Command{
 	Use:   "reset",
-	Short: "Reset configuration to defaults",
+	Short: "Reset tool selection, title mode and session refresh to defaults",
+	Long: `Enable every tool, reset the menubar title mode, and turn scheduled session
+refresh off. Accounts, credentials, alerts and other settings are kept.
+Asks first on a terminal unless --yes is given.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		viper.Set("enabled_tools", []string{})
+		if yes, _ := cmd.Flags().GetBool("yes"); !yes && isTerminalPrompt(cmd.InOrStdin(), cmd.OutOrStdout()) {
+			ok, err := promptYesNo("Reset tool selection, menubar title mode and session refresh? (accounts, credentials and alerts are kept)", false)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				fmt.Fprintln(cmd.OutOrStdout(), "Cancelled.")
+				return nil
+			}
+		}
+		setEnabledTools([]string{update.AllTools})
 		viper.Set("menubar_title_mode", "oct")
-		viper.Set("session_refresh_enabled", false)
-		viper.Set("session_refresh_interval", "daily")
-		viper.Set("session_refresh_hour", 9)
-		if err := writeConfig(); err != nil {
-			return fmt.Errorf("failed to write config: %w", err)
+		scheduler, err := scheduleStatusScheduler()
+		if err != nil {
+			return fmt.Errorf("scheduler unavailable: %w", err)
+		}
+		if err := saveSessionRefresh(scheduler, false, schedule.DailyInterval, schedule.DefaultHour); err != nil {
+			return err
 		}
 		fmt.Fprintln(cmd.OutOrStdout(), "Config reset to defaults.")
 		return nil
@@ -591,9 +652,9 @@ var configListCmd = &cobra.Command{
 			return encoder.Encode(snapshot)
 		}
 		fmt.Fprintln(out, "=== one-click-tools config ===")
-		fmt.Fprintf(out, "Config file: %s\n\n", viper.ConfigFileUsed())
+		fmt.Fprintf(out, "Config file: %s\n\n", configPathForDisplay())
 
-		enabledTools := viper.GetStringSlice("enabled_tools")
+		enabledTools := update.ConfiguredTools()
 		titleMode := normalizedMenubarTitleMode(viper.GetString("menubar_title_mode"))
 		fmt.Fprintf(out, "Menubar title mode: %s\n", titleMode)
 		fmt.Fprintf(out, "Usage analytics enabled: %t\n", viper.GetBool("telemetry_enabled"))
@@ -603,21 +664,7 @@ var configListCmd = &cobra.Command{
 		fmt.Fprintln(out, "Enabled tools (agent-update):")
 
 		for _, t := range update.Tools {
-			enabled := false
-			if len(enabledTools) == 0 {
-				enabled = true
-			} else {
-				// Comma-joined entries are legal config values; split them
-				// like usage does so this report matches actual fetching.
-				for _, part := range splitConfigEntries(enabledTools) {
-					if strings.EqualFold(part, t.BinaryName) {
-						enabled = true
-						break
-					}
-				}
-			}
-
-			if enabled {
+			if configToolEnabled(enabledTools, t) {
 				fmt.Fprintf(out, "  ✓ %s\n", t.Colorize(t.Name))
 			} else {
 				fmt.Fprintf(out, "  ✗ %s\n", t.Colorize(t.Name))
@@ -721,6 +768,7 @@ func init() {
 		"with --json, also probe each tool's installed version (slower)")
 	configCmd.AddCommand(configSetCmd)
 	configCmd.AddCommand(configResetCmd)
+	configResetCmd.Flags().BoolP("yes", "y", false, "Reset without the confirmation prompt")
 	configSetCmd.AddCommand(configSetToolsCmd)
 	configSetCmd.AddCommand(configSetMenubarTitleModeCmd)
 	configSetCmd.AddCommand(configSetTelemetryEnabledCmd)

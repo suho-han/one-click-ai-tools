@@ -30,7 +30,7 @@ func enableMenubarDaemon(out io.Writer) error {
 	return fmt.Errorf("menubar daemon management is currently supported only on macOS")
 }
 
-func disableMenubarDaemon(out io.Writer) error {
+func disableMenubarDaemon(out io.Writer, keepRunning bool) error {
 	return fmt.Errorf("menubar daemon management is currently supported only on macOS")
 }
 

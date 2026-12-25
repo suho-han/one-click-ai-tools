@@ -9,7 +9,6 @@
 - `internal/`: core logic (`update/`, `usage/`, `config/`, `schedule/`, `ui/`).
 - `scripts/`: release and installer helpers (`install.sh`, `release-package.sh`, `verify-release-integrity.sh`).
 - `context/`: project notes and local testing guides.
-- `skills/`: optional skill docs; not runtime-critical.
 
 Use `internal/ui/assets/` for icon/image assets and keep generated artifacts in their existing folders.
 
@@ -22,8 +21,8 @@ Use `internal/ui/assets/` for icon/image assets and keep generated artifacts in 
 - `GOTOOLCHAIN=auto go test -cover ./...`: run tests with coverage summary.
 - `bash scripts/install.sh`: install the latest GitHub Release binary locally.
 - `bash scripts/verify-release-integrity.sh`: validate release version/build integrity.
-- `bash scripts/release-package.sh vX.Y.Z`: tag and publish a GitHub Release through CI.
-- `bash scripts/release-package.sh auto`: same, but computes the version from Conventional Commits since the last release tag (see "Automatic version bump" below).
+- `bash scripts/release-package.sh vX.Y.Z`: tag and publish a GitHub Release through CI. Stable versions must be cut from `main`; prereleases (`vX.Y.Z-beta.N`) from `main` or `dev`. A stable release moves the "Unreleased" part of `CHANGELOG.md` into a section for that version, and stops if there is nothing to move.
+- `bash scripts/release-package.sh auto`: same, but computes the version from Conventional Commits since the last release tag (see "Automatic version bump" below). `beta` instead of `auto` cuts the next beta of that version: after `v0.1.13` that is `v0.1.14-beta.1`, then `v0.1.14-beta.2`. Never number a beta after a version that is already released.
 
 Use caution with `go run main.go agent-update`; it can execute real `brew`/`npm` updates on your machine.
 
@@ -71,7 +70,7 @@ Run `bash scripts/next-version.sh` to preview the computed version and the feat/
 
 **Last verified 2026-12-12: `active`.** This is GitHub-side state, not guaranteed by the checked-in YAML. Before a release-sensitive push, check `gh api repos/suho-han/one-click-ai-tools/actions/workflows/auto-release.yml --jq .state`. If the state cannot be verified, report the uncertainty and preserve work on a topic branch. Enabling the workflow or running `scripts/release-package.sh` requires release authorization; ordinary documentation or maintenance work does not imply it.
 
-When enabled, `.github/workflows/auto-release.yml` runs the above on every push to `main`: it computes the next version, and if there's anything release-worthy it pauses for manual approval on the `release` GitHub environment (required reviewer: suho-han; Settings → Environments → release) before running `scripts/release-package.sh` end to end (commit, tag, `go test ./...`, push, publish). If nothing release-worthy landed, the release job is skipped and no approval is requested. A push to `main` publishes only after a human approves the paused run under Actions.
+When enabled, `.github/workflows/auto-release.yml` runs the above on every push to `main`: it computes the next version, and if there's anything release-worthy it runs `go test ./...` in a read-only job, then pauses for manual approval on the `release` GitHub environment (required reviewer: suho-han; Settings → Environments → release) before running `scripts/release-package.sh` end to end (commit, tag, atomic push, publish). If nothing release-worthy landed, the release job is skipped and no approval is requested. A push to `main` publishes only after a human approves the paused run under Actions.
 
 While enabled, a push to `main` can publish any unreleased `feat`/`fix`/`perf`/breaking commits since the release baseline, even if the newest commit is documentation-only. Before pushing work that is not ready for release, use a topic branch.
 

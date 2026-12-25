@@ -17,6 +17,7 @@ func init() {
 		Args:      cobra.MatchAll(cobra.ExactArgs(1), cobra.OnlyValidArgs),
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if !term.IsTerminal(int(os.Stdin.Fd())) {
+				//lint:ignore ST1005 the message starts with a product name
 				return fmt.Errorf("Antigravity reconnection requires an interactive terminal")
 			}
 			fmt.Fprintln(cmd.OutOrStdout(), "Opening agy without signing out. Sign in if prompted, then enter /exit to recheck usage on the next refresh.")

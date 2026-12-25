@@ -139,6 +139,7 @@ Notes:
 
 ### Key environment variables
 
+- `OCT_DEV_ENDPOINTS=1` turns on the endpoint overrides below, for development and tests. Without it they are ignored with a note on stderr. Each value must be an `https` URL or point at a loopback address.
 - Common endpoint overrides (all verified against the code):
   - `OCT_CODEX_USAGE_ENDPOINT`
   - `OCT_COMMANDCODE_API_BASE_URL`
@@ -196,7 +197,8 @@ usable value (unconfigured tools, empty billing windows, local-only estimates
 (e.g. HTTP 401s) stay visible; the waybar tooltip / swiftbar dropdown end
 with a count of the hidden providers. Pair with `--from-snapshot` to render
 `~/.oct/state/usage-latest.json` (written by `oct monitor`) instead of a live
-fetch, so short statusbar poll intervals do not trigger a provider fan-out. Renderers live in
+fetch, so short statusbar poll intervals do not trigger a provider fan-out. A
+snapshot older than `--snapshot-max-age` (default 1h, 0 = any) is refused. Renderers live in
 `internal/usage/statusline.go`; `UsageSeverity` there is the shared
 classification also used by `oct monitor`.
 
@@ -217,7 +219,8 @@ and, with `OCT_PROMPT=1`, adds a precmd hook that sets an RPROMPT segment from
 ### Local history and exhaustion ETA
 
 Every live `oct usage` / `oct monitor` run appends one percent reading per
-(provider, window) to `~/.oct/state/usage-history.jsonl`. Retention is 30 days
+(provider, window) to `~/.oct/state/usage-history.jsonl`, except a value that
+repeats one recorded in the last 5 minutes. Retention is 30 days
 or 20000 lines, whichever is hit first; unparseable lines are skipped instead of
 failing the read. `--from-snapshot` renders never append.
 

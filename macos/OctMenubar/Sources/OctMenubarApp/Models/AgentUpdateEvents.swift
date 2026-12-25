@@ -24,6 +24,9 @@ struct AgentUpdateEvent: Codable, Equatable {
     var versionLatest: String?
     var outdated: Bool?
     var latestKnown: Bool?
+    /// tool_done: another copy earlier on PATH that still runs instead of the
+    /// one just updated.
+    var shadowedBy: String?
 
     enum CodingKeys: String, CodingKey {
         case event, total, index, binary, name, manager, status, error, failed
@@ -34,6 +37,7 @@ struct AgentUpdateEvent: Codable, Equatable {
         case versionLatest = "version_latest"
         case outdated
         case latestKnown = "latest_known"
+        case shadowedBy = "shadowed_by"
     }
 
     /// Tolerant line decoder: non-JSON or foreign lines (progress noise on

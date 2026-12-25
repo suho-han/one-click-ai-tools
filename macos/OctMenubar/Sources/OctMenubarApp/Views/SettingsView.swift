@@ -13,6 +13,7 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 12) {
             settingsHeader
             settingsTabs
+            feedbackFooter
             unsavedChangesFooter
         }
         .navigationTitle(selectedTab.title)
@@ -67,7 +68,6 @@ struct SettingsView: View {
                 isLoading: configurationStore.isLoading,
                 releaseMonitor: .shared,
                 feedbackStore: feedbackStore,
-                feedback: configurationStore.feedback,
                 toolUpdateStates: configurationStore.toolUpdateStates,
                 isAgentUpdating: configurationStore.isAgentUpdating,
                 singleUpdateBinaries: configurationStore.singleUpdateBinaries,
@@ -86,6 +86,8 @@ struct SettingsView: View {
                     Task { await configurationStore.reconnectAccount(account) }
                 },
                 savedAccounts: configurationStore.snapshot?.accounts ?? [],
+                sessionRefreshProblem: configurationStore.snapshot?.sessionRefreshProblem,
+                agentUpdateProblem: configurationStore.snapshot?.agentUpdateProblem,
                 onDismissFailureReport: {
                     configurationStore.dismissFailureReport()
                 },
@@ -97,6 +99,16 @@ struct SettingsView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    /// The result of the last action, outside the scrolling tab content so it
+    /// is visible wherever that is scrolled to.
+    @ViewBuilder
+    private var feedbackFooter: some View {
+        if let feedback = configurationStore.feedback, selectedTab != .about {
+            SettingsFeedbackMessage(feedback: feedback)
+                .transition(.opacity)
+        }
     }
 
     /// Pinned to the window bottom (outside the scrolling tab content) and
@@ -129,10 +141,7 @@ struct SettingsView: View {
                         Label("Save changes", systemImage: "checkmark.circle")
                     }
                     .buttonStyle(.borderedProminent)
-                    .disabled(
-                        configurationStore.isSaving
-                            || !(configurationStore.draft?.hasEnabledTool ?? false)
-                    )
+                    .disabled(configurationStore.isSaving)
                 }
             }
         }
@@ -143,18 +152,7 @@ struct SettingsView: View {
     }
 
     private func markConfigurationChanged() {
-        guard let configDraft = configurationStore.draft, let loadedConfig = configurationStore.snapshot else {
-            return
-        }
-
-        // Unsaved edits are surfaced by the pinned footer, so the inline
-        // feedback only carries actionable problems (e.g. no provider left).
-        if configDraft == ConfigurationDraft(snapshot: loadedConfig) {
-            configurationStore.feedback = nil
-        } else if !configDraft.hasEnabledTool {
-            configurationStore.feedback = .warning("Select at least one provider.")
-        } else {
-            configurationStore.feedback = nil
-        }
+        // The pinned footer already says that there are unsaved changes.
+        configurationStore.feedback = nil
     }
 }

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -150,10 +151,10 @@ func TestUsageOrderedTools_RespectsEnabledTools(t *testing.T) {
 }
 
 func TestUsageHelpUsesAntigravityCanonicalWording(t *testing.T) {
-	got := usageCmd.Long
-	if !contains(got, "Antigravity") {
-		t.Fatalf("expected usage help to mention Antigravity, got: %s", got)
+	if got := doctorCredentialsCmd.Long; !contains(got, "Antigravity") {
+		t.Fatalf("expected credentials help to mention Antigravity, got: %s", got)
 	}
+	got := usageCmd.Long
 	if !contains(got, "Legacy aliases 'gemini' and 'gemini-cli' still map to 'agy' for compatibility.") {
 		t.Fatalf("expected canonical legacy-alias wording, got: %s", got)
 	}
@@ -211,8 +212,11 @@ func TestUsageCommandHistoryAndTrend(t *testing.T) {
 		t.Fatal(err)
 	}
 	orig := usageFetcher
+	used := 19
 	usageFetcher = func(ctx context.Context) ([]usage.UsageResult, error) {
-		return []usage.UsageResult{{Provider: "codex", Status: "ok", Unit: "percent", Used: "20", Buckets: map[string]string{"5h": "20"}}}, nil
+		used++ // an unchanged reading is not recorded again right away
+		value := strconv.Itoa(used)
+		return []usage.UsageResult{{Provider: "codex", Status: "ok", Unit: "percent", Used: value, Buckets: map[string]string{"5h": value}}}, nil
 	}
 	defer func() { usageFetcher = orig }()
 

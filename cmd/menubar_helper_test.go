@@ -48,7 +48,7 @@ func TestResolveMenubarHelperPathFindsRepoBuildFromWorkingDir(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	resolved, searched := resolveMenubarHelperPath(nil, filepath.Join(repo, "oct"), workingDir)
+	resolved, searched := resolveMenubarHelperPath(map[string]string{"OCT_MENUBAR_DEV": "1"}, filepath.Join(repo, "oct"), workingDir)
 	if resolved != helper {
 		t.Fatalf("resolved helper = %q, want %q", resolved, helper)
 	}
@@ -90,7 +90,7 @@ func TestResolveMenubarHelperLaunchRunsSwiftPackageWhenHelperBinaryIsMissing(t *
 	isolateXcodeSearch(t)
 
 	launch, searched := resolveMenubarHelperLaunch(
-		map[string]string{"PATH": filepath.Dir(swift), "HOME": temp},
+		map[string]string{"PATH": filepath.Dir(swift), "HOME": temp, "OCT_MENUBAR_DEV": "1"},
 		filepath.Join(repo, "oct"),
 		workingDir,
 	)
@@ -139,7 +139,7 @@ func TestResolveMenubarHelperLaunchPrefersBuiltHelperOverSwiftPackage(t *testing
 	}
 
 	launch, _ := resolveMenubarHelperLaunch(
-		map[string]string{"PATH": filepath.Dir(swift)},
+		map[string]string{"PATH": filepath.Dir(swift), "OCT_MENUBAR_DEV": "1"},
 		filepath.Join(repo, "oct"),
 		workingDir,
 	)

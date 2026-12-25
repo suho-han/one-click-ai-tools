@@ -49,9 +49,10 @@ func exitCodeFor(err error) int {
 }
 
 var statuslineCmd = &cobra.Command{
-	Use:   "statusline",
-	Short: "Generate statusbar configs and plugins (waybar, polybar, SwiftBar, xbar, zsh)",
-	Args:  cobra.NoArgs,
+	Use:     "statusline",
+	GroupID: "maintenance",
+	Short:   "📟 Generate statusbar configs and plugins (waybar, polybar, SwiftBar, xbar, zsh)",
+	Args:    cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		out := cmd.OutOrStdout()
 		fmt.Fprintf(out, "Supported config targets:  %s\n", strings.Join(statuslineConfigTargets, ", "))
@@ -262,7 +263,7 @@ _oct_prompt_refresh() {
   # A lock left by a killed refresh is cleared after one minute.
   [[ -d $_oct_prompt_lock ]] && find "$_oct_prompt_lock" -type d -mmin +1 -exec rmdir {} \; 2>/dev/null
   if mkdir "$_oct_prompt_lock" 2>/dev/null; then
-    ( %s usage --format compact --from-snapshot 2>/dev/null >| "${_oct_prompt_cache}.tmp" && mv -f "${_oct_prompt_cache}.tmp" "$_oct_prompt_cache"; rmdir "$_oct_prompt_lock" ) &!
+    ( %s usage --format compact --from-snapshot 2>/dev/null >| "${_oct_prompt_cache}.tmp"; mv -f "${_oct_prompt_cache}.tmp" "$_oct_prompt_cache"; rmdir "$_oct_prompt_lock" ) &!
   fi
 }
 
@@ -306,6 +307,7 @@ func statuslineDefaultDir(target, goos string) (string, error) {
 		if fi, err := os.Stat(custom); err == nil && fi.IsDir() {
 			return filepath.Join(custom, "plugins", "oct"), nil
 		}
+		//lint:ignore ST1005 the message starts with a product name
 		return "", fmt.Errorf("Oh My Zsh was not detected; pass --dir (e.g. --dir ~/.config/oct/zsh). `oct statusline config zsh` still prints a manual snippet")
 	case "swiftbar":
 		if goos != "darwin" {

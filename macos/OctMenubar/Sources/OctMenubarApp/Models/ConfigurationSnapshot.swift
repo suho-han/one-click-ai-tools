@@ -455,8 +455,13 @@ struct ConfigurationSnapshot: Codable, Equatable {
     var tools: [ConfigTool]
     let alert: AlertSettings
     let accounts: [ConfigAccount]
+    /// Why an enabled schedule looks broken, and what to do; nil when fine.
+    let sessionRefreshProblem: String?
+    let agentUpdateProblem: String?
 
     enum CodingKeys: String, CodingKey {
+        case sessionRefreshProblem = "session_refresh_problem"
+        case agentUpdateProblem = "agent_update_problem"
         case configFile = "config_file"
         case menubarTitleMode = "menubar_title_mode"
         case menubarRefreshInterval = "menubar_refresh_interval"
@@ -481,7 +486,9 @@ struct ConfigurationSnapshot: Codable, Equatable {
         agentUpdateSchedule: AgentUpdateSchedule = .off,
         tools: [ConfigTool],
         alert: AlertSettings = .goDefaults,
-        accounts: [ConfigAccount] = []
+        accounts: [ConfigAccount] = [],
+        sessionRefreshProblem: String? = nil,
+        agentUpdateProblem: String? = nil
     ) {
         self.configFile = configFile
         self.menubarTitleMode = menubarTitleMode
@@ -494,6 +501,8 @@ struct ConfigurationSnapshot: Codable, Equatable {
         self.tools = tools
         self.alert = alert
         self.accounts = accounts
+        self.sessionRefreshProblem = sessionRefreshProblem
+        self.agentUpdateProblem = agentUpdateProblem
     }
 
     init(from decoder: Decoder) throws {
@@ -509,8 +518,21 @@ struct ConfigurationSnapshot: Codable, Equatable {
             agentUpdateSchedule: try container.decodeIfPresent(AgentUpdateSchedule.self, forKey: .agentUpdateSchedule) ?? .off,
             tools: try container.decode([ConfigTool].self, forKey: .tools),
             alert: try container.decodeIfPresent(AlertSettings.self, forKey: .alert) ?? .goDefaults,
-            accounts: try container.decodeIfPresent([ConfigAccount].self, forKey: .accounts) ?? []
+            accounts: try container.decodeIfPresent([ConfigAccount].self, forKey: .accounts) ?? [],
+            sessionRefreshProblem: try container.decodeIfPresent(String.self, forKey: .sessionRefreshProblem),
+            agentUpdateProblem: try container.decodeIfPresent(String.self, forKey: .agentUpdateProblem)
         )
+    }
+
+    /// This snapshot with the tool versions `older` knew where this one did
+    /// not probe for them.
+    func keepingVersions(from older: ConfigurationSnapshot?) -> ConfigurationSnapshot {
+        guard let older else { return self }
+        var result = self
+        for index in result.tools.indices where result.tools[index].version == nil {
+            result.tools[index].version = older.tools.first { $0.binaryName == result.tools[index].binaryName }?.version
+        }
+        return result
     }
 
     /// Refresh cadence in seconds, mirroring the legacy Go menubar: a Go
@@ -667,8 +689,39 @@ struct ConfigurationDraft: Equatable {
         accounts.append(account)
     }
 
-    mutating func revert(to snapshot: ConfigurationSnapshot) {
-        self = ConfigurationDraft(snapshot: snapshot)
+    /// The draft on top of a newer configuration: fields the user edited since
+    /// `base` keep the edit, everything else follows `fresh`.
+    func rebased(from base: ConfigurationDraft, onto fresh: ConfigurationDraft) -> ConfigurationDraft {
+        func pick<Value: Equatable>(_ path: KeyPath<ConfigurationDraft, Value>) -> Value {
+            self[keyPath: path] == base[keyPath: path] ? fresh[keyPath: path] : self[keyPath: path]
+        }
+        var result = fresh
+        result.menubarTitleMode = pick(\.menubarTitleMode)
+        result.menubarRefreshInterval = pick(\.menubarRefreshInterval)
+        result.telemetryEnabled = pick(\.telemetryEnabled)
+        result.sessionRefreshEnabled = pick(\.sessionRefreshEnabled)
+        result.sessionRefreshInterval = pick(\.sessionRefreshInterval)
+        result.sessionRefreshHour = pick(\.sessionRefreshHour)
+        result.agentUpdateSchedule = pick(\.agentUpdateSchedule)
+        result.alert = pick(\.alert)
+        result.accounts = pick(\.accounts)
+        result.tools = rebasedTools(from: base.tools, onto: fresh.tools)
+        return result
+    }
+
+    /// Versions always follow `fresh`; only the selection and the order are
+    /// the user's.
+    private func rebasedTools(from base: [ConfigTool], onto fresh: [ConfigTool]) -> [ConfigTool] {
+        func choice(_ tools: [ConfigTool]) -> [String] {
+            tools.map { "\($0.binaryName)=\($0.enabled)" }
+        }
+        guard choice(tools) != choice(base) else { return fresh }
+        let kept = tools.compactMap { edited -> ConfigTool? in
+            guard var tool = fresh.first(where: { $0.binaryName == edited.binaryName }) else { return nil }
+            tool.enabled = edited.enabled
+            return tool
+        }
+        return kept + fresh.filter { tool in !kept.contains { $0.binaryName == tool.binaryName } }
     }
 
     func updatePayload() -> ConfigurationUpdatePayload {

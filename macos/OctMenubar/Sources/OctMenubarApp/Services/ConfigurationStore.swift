@@ -44,6 +44,9 @@ final class ConfigurationStore: ObservableObject {
     /// Guards against a late-arriving load overwriting a newer draft: only
     /// the most recently started load may publish its result.
     private var loadGeneration = 0
+    private var isWindowClosed = false
+    /// Outcome of an update that finished with the settings window closed.
+    private var unseenRunResult: SettingsFeedback?
     private var loadedFeedbackDismissal: Task<Void, Never>?
     /// Same guard for version checks: only the newest check may publish.
     private var versionCheckGeneration = 0
@@ -89,6 +92,20 @@ final class ConfigurationStore: ObservableObject {
         }
     }
 
+    /// Publishes a newly read configuration. Unsaved edits stay on top of it,
+    /// and versions a plain read does not probe for stay known.
+    private func adopt(_ fresh: ConfigurationSnapshot) {
+        let fresh = fresh.keepingVersions(from: snapshot)
+        if let draft, let snapshot {
+            self.draft = draft.rebased(
+                from: ConfigurationDraft(snapshot: snapshot),
+                onto: ConfigurationDraft(snapshot: fresh)
+            )
+        }
+        snapshot = fresh
+        rememberConfigFile(fresh.configFile)
+    }
+
     init(service: OctCLIService = OctCLIService(), snapshot: ConfigurationSnapshot? = nil) {
         self.service = service
         self.snapshot = snapshot
@@ -118,9 +135,8 @@ final class ConfigurationStore: ObservableObject {
         do {
             let fresh = try await service.fetchConfigurationSnapshot()
             guard generation == loadGeneration else { return snapshot }
-            snapshot = fresh
-            rememberConfigFile(fresh.configFile)
-            return fresh
+            adopt(fresh)
+            return snapshot
         } catch {
             guard generation == loadGeneration else { return snapshot }
             feedback = .error(error.localizedDescription)
@@ -143,21 +159,32 @@ final class ConfigurationStore: ObservableObject {
     }
 
     /// User-triggered load in settings: refreshes snapshot and draft with
-    /// explicit feedback. Probes tool versions, since the Providers section
+    /// explicit feedback. Unsaved edits are kept. Probes tool versions, since the Providers section
     /// shows them; the popover's silent reload skips that cost.
     func loadDraft() async {
         let generation = loadGeneration + 1
         loadedFeedbackDismissal?.cancel()
         loadGeneration = generation
         isLoading = true
+        isWindowClosed = false
         feedback = nil
         defer { isLoading = false }
         do {
             let fresh = try await service.fetchConfigurationSnapshot(probeVersions: true)
             guard generation == loadGeneration else { return }
-            snapshot = fresh
-            rememberConfigFile(fresh.configFile)
-            draft = ConfigurationDraft(snapshot: fresh)
+            adopt(fresh)
+            if draft == nil {
+                draft = ConfigurationDraft(snapshot: snapshot ?? fresh)
+            }
+            if let result = unseenRunResult {
+                unseenRunResult = nil
+                feedback = result
+                return
+            }
+            guard !hasUnsavedChanges else {
+                feedback = .informational("Your unsaved changes are still here.")
+                return
+            }
             feedback = .success("Loaded configuration.")
             loadedFeedbackDismissal = Task { [weak self] in
                 do {
@@ -181,10 +208,7 @@ final class ConfigurationStore: ObservableObject {
         // Re-entrancy guard: the Save button is disabled while saving, but
         // the flag must also cover the window before the first render.
         guard !isSaving else { return }
-        guard let pendingDraft = draft, pendingDraft.hasEnabledTool else {
-            feedback = .warning("Select at least one provider.")
-            return
-        }
+        guard let pendingDraft = draft else { return }
         isSaving = true
         defer { isSaving = false }
         do {
@@ -198,9 +222,11 @@ final class ConfigurationStore: ObservableObject {
         // the settings are live and the user should not re-click Save.
         do {
             let fresh = try await service.fetchConfigurationSnapshot(probeVersions: true)
+            // Edits made while the save ran are not part of it.
+            let saved = ConfigurationDraft(snapshot: fresh)
+            draft = draft?.rebased(from: pendingDraft, onto: saved) ?? saved
             snapshot = fresh
             rememberConfigFile(fresh.configFile)
-            draft = ConfigurationDraft(snapshot: fresh)
             feedback = .success("Saved.")
         } catch {
             feedback = .warning("Saved. Reopening Settings will load the latest state.")
@@ -400,6 +426,7 @@ final class ConfigurationStore: ObservableObject {
         var failedCount = 0
         var npmMissingCount = 0
         var failures: [AgentUpdateFailureReport.Failure] = []
+        var shadowed: [String] = []
         for await event in stream {
             switch event.event {
             case "tool_start":
@@ -410,6 +437,9 @@ final class ConfigurationStore: ObservableObject {
                     toolUpdateStates[binary] = .updating
                 }
             case "tool_done":
+                if let other = event.shadowedBy, !other.isEmpty {
+                    shadowed.append("\(event.name ?? event.binary ?? "A provider") was updated, but \(other) comes first on PATH and still runs.")
+                }
                 applyToolDone(event, &updatedCount, &upToDateCount, &failedCount, &npmMissingCount, &failures)
             case "run_done":
                 sawRunDone = true
@@ -431,6 +461,9 @@ final class ConfigurationStore: ObservableObject {
                 isRunAll: isRunAll,
                 seededBinaries: seededBinaries
             )
+            if sawRunDone, !shadowed.isEmpty {
+                reportRun(.warning(shadowed.joined(separator: " ")))
+            }
         } catch {
             // The run itself failed (launch/timeout): nothing of this run can
             // still be updating — reset its chips instead of hanging on
@@ -441,7 +474,7 @@ final class ConfigurationStore: ObservableObject {
                 }
             }
             endRunFlight(isRunAll: isRunAll, seededBinaries: seededBinaries)
-            feedback = .error(error.localizedDescription)
+            reportRun(.error(error.localizedDescription))
         }
     }
 
@@ -454,6 +487,13 @@ final class ConfigurationStore: ObservableObject {
             agentUpdateProgress = nil
         } else {
             singleUpdateBinaries.subtract(seededBinaries)
+        }
+    }
+
+    private func reportRun(_ result: SettingsFeedback) {
+        feedback = result
+        if isWindowClosed {
+            unseenRunResult = result
         }
     }
 
@@ -547,11 +587,11 @@ final class ConfigurationStore: ObservableObject {
 
         if !sawRunDone {
             let tail = result.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
-            feedback = .error(
+            reportRun(.error(
                 tail.isEmpty
                     ? "Agent update ended unexpectedly (exit status \(result.exitStatus))."
                     : "Agent update ended unexpectedly: \(tail.suffix(200))"
-            )
+            ))
             return
         }
         guard isRunAll else {
@@ -566,29 +606,34 @@ final class ConfigurationStore: ObservableObject {
         }
         let summary = "Agent update finished: \(updatedCount) updated, \(upToDateCount) already latest"
         if failedCount > 0 {
-            feedback = .warning("\(summary), \(failedCount) failed.")
+            reportRun(.warning("\(summary), \(failedCount) failed."))
             // The summary line only counts failures; the alert explains them
             // (installer error + output tail per provider).
             failureReport = AgentUpdateFailureReport(failures: failures)
         } else if npmMissingCount > 0 {
-            feedback = .warning("\(summary), \(npmMissingCount) need Node.js/npm.")
+            reportRun(.warning("\(summary), \(npmMissingCount) need Node.js/npm."))
         } else if updatedCount > 0 {
-            feedback = .success("\(summary).")
+            reportRun(.success("\(summary)."))
         } else if upToDateCount > 0 {
-            feedback = .success("All providers are already up to date.")
+            reportRun(.success("All providers are already up to date."))
         } else {
-            feedback = .informational("Nothing to update — no installed providers found.")
+            reportRun(.informational("Nothing to update — no installed providers found."))
         }
     }
 
     /// The settings window closed: the run-outcome chips (Updated!/Latest/
     /// Failed/npm missing) and any undisplayed failure report were for that
-    /// viewing session only. Version-check knowledge persists — it stays
+    /// viewing session only; an update that is still running keeps its state and
+    /// reports when the window opens again. Version-check knowledge persists — it stays
     /// valid until the next check.
     func settingsWindowDidClose() {
-        guard !toolUpdateStates.isEmpty || failureReport != nil else { return }
+        isWindowClosed = true
+        // An update keeps running without the window; dropping its state would
+        // hide its result and offer a second run for the same provider.
+        let running = toolUpdateStates.filter { $0.value == .updating }
+        guard running != toolUpdateStates || failureReport != nil else { return }
         withAnimation {
-            toolUpdateStates = [:]
+            toolUpdateStates = running
             failureReport = nil
         }
     }

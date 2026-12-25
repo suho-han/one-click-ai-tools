@@ -57,6 +57,7 @@ final class MenubarIconTests: XCTestCase {
         XCTAssertEqual(text("Claude 7d", 25), "Week 25%")
         XCTAssertEqual(text("quota", 81), "Quota 81%")
         XCTAssertEqual(text("5h", 10), "5h 10%")
+        XCTAssertEqual(text("1m", 65), "Month 65%")
         XCTAssertNil(text("7d", nil))
     }
 

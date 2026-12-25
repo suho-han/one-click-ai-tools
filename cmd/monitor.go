@@ -3,6 +3,7 @@ package cmd
 import (
 	"fmt"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -43,6 +44,9 @@ one-shot text: no screen clearing and no control hints.`,
 		top, _ := cmd.Flags().GetInt("top")
 		compact, _ := cmd.Flags().GetBool("compact")
 
+		if err := validateMonitorSortBy(sortBy); err != nil {
+			return err
+		}
 		if interval <= 0 {
 			interval = 30 * time.Second
 		}
@@ -194,19 +198,19 @@ func colorizeMonitorProvider(provider string) string {
 	if code == "" {
 		return provider
 	}
-	return "\x1b[1;" + code + "m" + provider + "\x1b[0m"
+	return ui.Paint("1;"+code, provider)
 }
 
 func colorizeSeverityLabel(sev string) string {
 	switch strings.ToUpper(strings.TrimSpace(sev)) {
 	case "CRIT":
-		return "\x1b[1;91mCRIT\x1b[0m"
+		return ui.Paint("1;91", "CRIT")
 	case "WARN":
-		return "\x1b[1;93mWARN\x1b[0m"
+		return ui.Paint("1;93", "WARN")
 	case "OK":
-		return "\x1b[1;92mOK\x1b[0m"
+		return ui.Paint("1;92", "OK")
 	default:
-		return "\x1b[1;90m" + sev + "\x1b[0m"
+		return ui.Paint("1;90", sev)
 	}
 }
 
@@ -214,11 +218,11 @@ func colorizeMonitorStatus(status string) string {
 	s := strings.ToLower(strings.TrimSpace(status))
 	switch s {
 	case "ok":
-		return "\x1b[1;92mok\x1b[0m"
+		return ui.Paint("1;92", "ok")
 	case "warn":
-		return "\x1b[1;93mwarn\x1b[0m"
+		return ui.Paint("1;93", "warn")
 	default:
-		return "\x1b[1;91m" + status + "\x1b[0m"
+		return ui.Paint("1;91", status)
 	}
 }
 
@@ -274,6 +278,17 @@ func isTruthyEnv(v string) bool {
 // monitor rows and statusline renderers can never disagree on thresholds.
 func usageSeverity(r usage.UsageResult) string {
 	return usage.UsageSeverity(r)
+}
+
+// monitorSortKeys are the values --sort-by accepts, matched by sortMonitorResults.
+var monitorSortKeys = []string{"provider", "used", "5h", "7d", "1m"}
+
+func validateMonitorSortBy(sortBy string) error {
+	k := strings.ToLower(strings.TrimSpace(sortBy))
+	if k == "" || slices.Contains(monitorSortKeys, k) {
+		return nil
+	}
+	return fmt.Errorf("invalid --sort-by value %q (accepted: %s)", sortBy, strings.Join(monitorSortKeys, ", "))
 }
 
 func sortMonitorResults(results []usage.UsageResult, sortBy string, desc bool) []usage.UsageResult {

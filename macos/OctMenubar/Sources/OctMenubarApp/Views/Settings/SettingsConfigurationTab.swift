@@ -9,7 +9,6 @@ struct SettingsConfigurationTab: View {
     let isLoading: Bool
     @ObservedObject var releaseMonitor: ReleaseUpdateMonitor
     @ObservedObject var feedbackStore: FeedbackStore
-    let feedback: SettingsFeedback?
     /// Live per-provider progress for the background agent update, keyed by
     /// binaryName; drives the version chip through Updating… → Updated!.
     let toolUpdateStates: [String: ToolUpdateState]
@@ -42,6 +41,9 @@ struct SettingsConfigurationTab: View {
     /// Accounts currently saved on disk; unsaved draft rows wait for Save
     /// before reconnect can target them through the CLI.
     let savedAccounts: [ConfigAccount]
+    /// Why an enabled schedule looks broken; nil when fine.
+    let sessionRefreshProblem: String?
+    let agentUpdateProblem: String?
     /// The failure alert was dismissed.
     let onDismissFailureReport: () -> Void
     /// Launch-at-login registration for this track's menubar daemon. Nil
@@ -62,11 +64,6 @@ struct SettingsConfigurationTab: View {
                 ScrollView(.vertical) {
                     VStack(alignment: .leading, spacing: 12) {
                         configurationContent
-
-                        if let feedback, selectedTab != .about {
-                            SettingsFeedbackMessage(feedback: feedback)
-                                .transition(.opacity)
-                        }
                     }
                     .padding(.vertical, 12)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -114,6 +111,7 @@ struct SettingsConfigurationTab: View {
                         singleUpdateBinaries: singleUpdateBinaries,
                         agentUpdateProgress: agentUpdateProgress,
                         versionChecks: versionChecks,
+                        scheduleProblem: agentUpdateProblem,
                         onRunAgentUpdate: onRunAgentUpdate,
                         onUpdateProvider: onUpdateProvider
                     )
@@ -136,6 +134,7 @@ struct SettingsConfigurationTab: View {
                 SettingsAutomationSection(
                     configDraft: $configDraft,
                     onDraftChange: onDraftChange,
+                    scheduleProblem: sessionRefreshProblem,
                     menubarDaemonState: menubarDaemonState,
                     onMenubarDaemonToggle: onMenubarDaemonToggle
                 )
@@ -169,6 +168,7 @@ struct SettingsConfigurationTab: View {
                 )) {
                     ForEach(Self.refreshRates, id: \.self) { rate in
                         Text(rate).tag(rate)
+                            .accessibilityLabel("Every \(rate)")
                     }
                     if let rate = configDraft?.menubarRefreshInterval, !Self.refreshRates.contains(rate) {
                         Text(rate).tag(rate)

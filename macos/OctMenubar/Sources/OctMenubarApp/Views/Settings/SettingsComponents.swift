@@ -74,7 +74,7 @@ private struct SettingsTabButton: View {
     var body: some View {
         tabButton
         .buttonStyle(SettingsTabButtonStyle(isSelected: selection == tab))
-        .accessibilityValue(selection == tab ? "Selected" : "Not selected")
+        .accessibilityAddTraits(selection == tab ? .isSelected : [])
     }
 
     private var tabButton: some View {
@@ -163,6 +163,7 @@ struct SettingsFeedbackMessage: View {
     var body: some View {
         HStack(spacing: 6) {
             Image(systemName: feedback.kind.systemImage)
+                .accessibilityHidden(true)
             Text(feedback.message)
                 .textSelection(.enabled)
         }
