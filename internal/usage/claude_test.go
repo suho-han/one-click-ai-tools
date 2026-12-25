@@ -20,6 +20,9 @@ import (
 // mockSecurityCommand replaces the security command with a test function
 func mockSecurityCommand(t *testing.T, mockOutput string) func() {
 	t.Helper()
+	// The keychain probe is cached process-wide; never let one test observe
+	// another test's mocked keychain output.
+	invalidateClaudeKeychainCache()
 	origCommand := execCommand
 	execCommand = func(ctx context.Context, name string, args ...string) *exec.Cmd {
 		if name == "security" {
@@ -31,7 +34,10 @@ func mockSecurityCommand(t *testing.T, mockOutput string) func() {
 		}
 		return exec.Command(name, args...)
 	}
-	return func() { execCommand = origCommand }
+	return func() {
+		execCommand = origCommand
+		invalidateClaudeKeychainCache()
+	}
 }
 
 // TestSecurityHelper is used by mockSecurityCommand
@@ -374,6 +380,7 @@ func TestFetchClaudeUsageRateLimitedBuckets(t *testing.T) {
 func TestFetchClaudeUsage_ExpiredTokenWithRefreshAvailable(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("HOME", tmp)
+	t.Setenv("USERPROFILE", tmp)
 	t.Setenv("CLAUDE_API_TOKEN", "")
 
 	// Mock Keychain with expired token but valid refresh token
@@ -420,6 +427,7 @@ func TestFetchClaudeUsage_ExpiredTokenWithRefreshAvailable(t *testing.T) {
 func TestFetchClaudeUsage_ExpiredTokenWithoutRefresh(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("HOME", tmp)
+	t.Setenv("USERPROFILE", tmp)
 
 	// Mock Keychain with expired token and expired refresh token
 	expiredCreds := map[string]interface{}{
@@ -448,7 +456,9 @@ func TestFetchClaudeUsage_ExpiredTokenWithoutRefresh(t *testing.T) {
 }
 
 func TestFetchClaudeUsage_NoOAuthDoesNotRequireReconnect(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	tmp := t.TempDir()
+	t.Setenv("HOME", tmp)
+	t.Setenv("USERPROFILE", tmp)
 	t.Setenv("CLAUDE_API_TOKEN", "")
 	t.Setenv("ANTHROPIC_API_KEY", "fixture")
 	// An existing Keychain item without a usable OAuth session is not

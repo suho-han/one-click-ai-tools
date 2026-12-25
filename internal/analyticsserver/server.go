@@ -452,9 +452,10 @@ func jsonValue(d *json.Decoder) error {
 }
 
 // requestClientIP identifies the client for in-memory rate limiting only.
-// The public listener is loopback-only behind a reverse proxy, so proxy
-// headers are trusted only for loopback peers; direct non-loopback callers
-// are keyed by their socket address and cannot spoof the header.
+// The public listener is loopback-only behind a reverse proxy, so for loopback
+// peers the rightmost X-Forwarded-For entry (appended by that proxy) is used;
+// earlier entries and other headers are client-supplied. Direct non-loopback
+// callers are keyed by their socket address and cannot spoof the header.
 func requestClientIP(r *http.Request) string {
 	remote := strings.TrimSpace(r.RemoteAddr)
 	host, _, err := net.SplitHostPort(remote)
@@ -462,13 +463,11 @@ func requestClientIP(r *http.Request) string {
 		remote = host
 	}
 	if ip := net.ParseIP(remote); ip != nil && ip.IsLoopback() {
-		if cf := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cf != "" {
-			return cf
-		}
-		if forwarded := r.Header.Get("X-Forwarded-For"); forwarded != "" {
-			if first := strings.TrimSpace(strings.Split(forwarded, ",")[0]); first != "" {
-				return first
-			}
+		// Join all lines: the header can be repeated, and the proxy's entry
+		// is the last one of the last line.
+		entries := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
+		if forwarded := net.ParseIP(strings.TrimSpace(entries[len(entries)-1])); forwarded != nil {
+			return forwarded.String()
 		}
 	}
 	if remote == "" {

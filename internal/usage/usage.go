@@ -419,6 +419,17 @@ func PrintJSONWithTrends(results []UsageResult, trends []*HistoryTrend) error {
 // truncation stays in table rendering; JSON consumers receive the full
 // diagnostic message.
 func PrintJSONWithTrendsTo(w io.Writer, results []UsageResult, trends []*HistoryTrend) error {
+	data, err := FormatJSONWithTrends(results, trends, true)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintln(w, string(data))
+	return err
+}
+
+// FormatJSONWithTrends renders the usage JSON payload. pretty=false emits a
+// single-line document for NDJSON streaming (usage --json --watch).
+func FormatJSONWithTrends(results []UsageResult, trends []*HistoryTrend, pretty bool) ([]byte, error) {
 	type UsageResultCompact struct {
 		Provider             string              `json:"provider"`
 		Plan                 string              `json:"plan,omitempty"`
@@ -487,12 +498,10 @@ func PrintJSONWithTrendsTo(w io.Writer, results []UsageResult, trends []*History
 		}
 	}
 
-	data, err := json.MarshalIndent(payload, "", "  ")
-	if err != nil {
-		return err
+	if pretty {
+		return json.MarshalIndent(payload, "", "  ")
 	}
-	_, err = fmt.Fprintln(w, string(data))
-	return err
+	return json.Marshal(payload)
 }
 
 func classifySummaryStatus(r UsageResult) string {

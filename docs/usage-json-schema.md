@@ -69,7 +69,7 @@ directly and treat message heuristics as internal.
 | `reset_credits_cached_at` | string | optional | RFC 3339 timestamp of the last successful Claude reset inventory check. Present only when the count comes from the local cache, not on a live confirmation. |
 | `source_detail` | string | optional | Diagnostic detail about the credential/refresh state used for the fetch. Free-form; not a stable vocabulary. |
 | `message` | string | optional | Full human-readable diagnostic note. Table and other display renderers may shorten it for layout, but JSON output keeps the complete message. Not a stable vocabulary — parse at your own risk. |
-| `history` | object | optional | Local burn-rate forecast for this provider: `{"burn_rate_per_hour": 1.8, "eta_at": "2026-11-12T15:04:05Z", "samples": 7, "activity_24h": 12.5}`. `burn_rate_per_hour` and `activity_24h` are always present when `history` is; `eta_at` is omitted when exhaustion is unknown or lands after the reported window reset. Omitted entirely when fewer than two local samples exist within the last 6 hours, or when the run used `--no-trend`. Derived only from local history (`~/.oct/state/usage-history.jsonl`), never from provider data. `activity_24h` is the number of percentage points the weekly window (`7d`, else the busiest `… 7d` window, else the busiest named window) rose over the last 24 hours, summed across resets; local history is capped by lines, so it may cover less than 24 hours. |
+| `history` | object | optional | Local burn-rate forecast for this provider: `{"burn_rate_per_hour": 1.8, "eta_at": "2026-11-12T15:04:05Z", "samples": 7, "activity_24h": 12.5}`. `burn_rate_per_hour` and `activity_24h` are always present when `history` is; `eta_at` is omitted when exhaustion is unknown or lands after the reported window reset. When fewer than two local samples exist within the last 6 hours there is no forecast: `history` is then present with `burn_rate_per_hour: 0` and `samples: 0` if there was activity in the last 24 hours, and omitted otherwise. Also omitted when the run used `--no-trend`. Derived only from local history (`~/.oct/state/usage-history.jsonl`), never from provider data. `activity_24h` is the number of percentage points the weekly window (`7d`, else the busiest `… 7d` window, else the busiest named window) rose over the last 24 hours, summed across resets; local history is capped by lines, so it may cover less than 24 hours. |
 
 Fields marked optional are omitted (Go `omitempty`) when empty; never rely on
 them being present with an empty value.
@@ -106,6 +106,17 @@ them being present with an empty value.
   ]
 }
 ```
+
+## Streaming (`--watch`, added 2026-12-17)
+
+`oct usage --json --watch [--interval 60s]` keeps one process alive and emits
+one compact single-line JSON document per refresh on stdout (NDJSON), using the
+same payload shape as above. The first snapshot is emitted immediately; further
+snapshots follow the `--interval` ticker (0 disables it) and each `refresh`
+line written to stdin. The stream exits cleanly when stdin reaches EOF or the
+process is cancelled. Non-JSON diagnostics go to stderr, never stdout. Alerts
+are evaluated inside the watch loop at most every 5 minutes unless
+`--no-alerts` is passed.
 
 ## Recommended consumer practice
 

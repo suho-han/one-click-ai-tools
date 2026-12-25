@@ -74,17 +74,25 @@ func detectCodexPlanFromAuthJSON(home string) (string, string) {
 }
 
 func detectCursorPlan(ctx context.Context) (string, string) {
+	token := readCursorAuthToken()
+	now := time.Now()
+	if plan, source, ok := readCachedCursorPlan(token, now); ok {
+		return plan, source
+	}
+
+	plan, source := "unknown", "cursor plan not exposed"
 	if output, err := usageCommandOutput(ctx, 3*time.Second, "cursor-agent", "about"); err == nil {
-		if plan := parseCursorAboutPlan(output); plan != "" {
-			return plan, "cursor-agent about"
+		if parsed := parseCursorAboutPlan(output); parsed != "" {
+			plan, source = parsed, "cursor-agent about"
 		}
 	}
-	if token := readCursorAuthToken(); token != "" {
-		if plan := detectPlanFromJWTToken(token); plan != "" {
-			return plan, "cursor auth.jwt"
+	if source == "cursor plan not exposed" && token != "" {
+		if parsed := detectPlanFromJWTToken(token); parsed != "" {
+			plan, source = parsed, "cursor auth.jwt"
 		}
 	}
-	return "unknown", "cursor plan not exposed"
+	writeCachedCursorPlan(token, plan, source, now)
+	return plan, source
 }
 
 func detectClaudePlan(ctx context.Context, token string) (string, string) {

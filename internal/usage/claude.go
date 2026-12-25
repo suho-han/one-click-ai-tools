@@ -95,11 +95,13 @@ func fetchClaudeUsage(ctx context.Context, client *http.Client) UsageResult {
 	var oauthExpired bool
 	var oauthCanRefresh bool
 	var keychainSubscription string
+	var usedKeychainToken bool
 
-	// Try macOS Keychain first for Claude Code-credentials
-	cmd := execCommand(ctx, "security", "find-generic-password", "-s", "Claude Code-credentials", "-w")
-	out, err := cmd.Output()
-	if err == nil && len(out) > 0 {
+	// Try macOS Keychain first for Claude Code-credentials. The probe is
+	// cached in memory for a short TTL, invalidated by credential-file
+	// changes, and dropped when the API rejects the keychain token.
+	out, keychainFound := readClaudeKeychainCredentials(ctx, credsFile)
+	if keychainFound {
 		var keychainCreds struct {
 			ClaudeAiOauth *claudeOAuthToken `json:"claudeAiOauth"`
 		}
@@ -109,6 +111,7 @@ func fetchClaudeUsage(ctx context.Context, client *http.Client) UsageResult {
 			now := time.Now().UnixMilli()
 			if oauth.ExpiresAt > now {
 				token = oauth.AccessToken
+				usedKeychainToken = true
 			} else if oauth.ExpiresAt > 0 && (oauth.AccessToken != "" || oauth.RefreshToken != "") {
 				oauthExpired = true
 				oauthCanRefresh = oauth.RefreshTokenExpiresAt > now
@@ -241,6 +244,9 @@ func fetchClaudeUsage(ctx context.Context, client *http.Client) UsageResult {
 			return cache.withCachedResets(result, now)
 		}
 		if resp.StatusCode == http.StatusUnauthorized {
+			if usedKeychainToken {
+				invalidateClaudeKeychainCache()
+			}
 			if cliResult, ok := fetchClaudeCLIUsage(ctx, result, "OAuth API unauthorized"); ok {
 				return cliResult
 			}

@@ -142,8 +142,12 @@ func TestEffectiveFetchTimeoutClampsOverride(t *testing.T) {
 // helper cannot stall the fetch: execCommand is ctx-aware and the lookup is
 // abandoned (falling through to the next token source) when the context dies.
 func TestFetchClaudeUsageHungKeychainKilledByContext(t *testing.T) {
+	invalidateClaudeKeychainCache()
 	orig := execCommand
-	t.Cleanup(func() { execCommand = orig })
+	t.Cleanup(func() {
+		execCommand = orig
+		invalidateClaudeKeychainCache()
+	})
 	execCommand = func(ctx context.Context, name string, args ...string) *exec.Cmd {
 		if name == "security" {
 			// sleep only ends when ctx kills it at the deadline
