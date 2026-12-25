@@ -91,7 +91,7 @@ oct usage --notify               # 임계값 규칙에 따라 알림 발송
 oct usage --no-trend             # 소진 예측(ETA) 없이 출력
 ```
 
-`oct usage`는 최근 6시간 기록으로 소진 속도와 `ETA`를 계산합니다. `--json` 출력 구조는 [docs/usage-json-schema.md](usage-json-schema.md)에 정리돼 있습니다.
+`oct usage`는 최근 6시간 기록으로 소진 속도와 `ETA`를 계산합니다. `--json` 출력 구조는 [docs/usage-json-schema.ko.md](usage-json-schema.ko.md)에 정리돼 있습니다.
 
 <details>
 <summary><b>🗂️ 사용 기록 보존과 페치 타임아웃</b></summary>
@@ -230,7 +230,7 @@ oct menubar install-helper # ~/.local/bin/OctMenubarApp.app 로 설치
 <details>
 <summary><b>⚙️ Settings 화면 구성</b></summary>
 
-Settings는 Providers(도구 선택·업데이트), Display(외형·사용량 표시), Alerts(전역 알림), Automation(세션 갱신·로그인 시 실행·사용 분석), About(버전·업데이트 확인·프로젝트 링크) 탭으로 나뉘며, 변경한 설정은 창 하단의 **Save changes**로 저장합니다. Alerts 탭은 전역 설정만 다루므로 프로바이더별 임계값과 snooze는 `oct alert config ...` / `oct alert snooze ...`를 사용하세요. 탭별 세부 동작은 [docs/menubar-settings.md](menubar-settings.md)를 참고하세요.
+Settings는 Providers(도구 선택·업데이트), Display(외형·사용량 표시), Alerts(전역 알림), Automation(세션 갱신·로그인 시 실행·사용 분석), About(버전·업데이트 확인·프로젝트 링크) 탭으로 나뉘며, 변경한 설정은 창 하단의 **Save changes**로 저장합니다. Alerts 탭은 전역 설정만 다루므로 프로바이더별 임계값과 snooze는 `oct alert config ...` / `oct alert snooze ...`를 사용하세요. 탭별 세부 동작은 [docs/menubar-settings.ko.md](menubar-settings.ko.md)를 참고하세요.
 
 </details>
 
