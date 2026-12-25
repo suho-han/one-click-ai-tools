@@ -259,6 +259,34 @@ func TestReloadUsageWatchConfigPicksUpFileChanges(t *testing.T) {
 	}
 }
 
+func TestReloadUsageWatchConfigAfterAlertMigration(t *testing.T) {
+	viperResetForTest(t)
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	write := func(content string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := reloadUsageWatchConfig(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(want, sevenDays float64) {
+		t.Helper()
+		got := parseThresholdMap(viper.GetStringMap("usage_alert_thresholds"))
+		if got["default"] != want || got["7d"] != sevenDays {
+			t.Fatalf("thresholds = %v, want default %v and 7d %v", got, want, sevenDays)
+		}
+	}
+	viper.SetConfigFile(path)
+	write("usage_alert_threshold_percent: 90\nusage_alert_thresholds:\n  default: 80\n  7d: 70\n")
+	check(90, 70)
+	write("usage_alert_threshold_percent: 95\nusage_alert_thresholds:\n  default: 80\n  7d: 75\n")
+	check(95, 75)
+	write("config_version: 2\nusage_alert_threshold_percent: 60\nusage_alert_thresholds:\n  default: 60\n  7d: 65\n")
+	check(60, 65)
+}
+
 func TestUsageCommandWatchRequiresJSON(t *testing.T) {
 	usageFlagSetter(t, "--watch")(t)
 	if err := usageCmd.RunE(usageCmd, nil); err == nil || !strings.Contains(err.Error(), "--watch requires --json") {

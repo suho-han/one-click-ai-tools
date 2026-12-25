@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"os"
 	"strings"
 	"time"
@@ -280,9 +279,9 @@ func dropStaleAlertDefault() {
 	if parseThresholdMap(thresholds)["default"] != notify.DefaultUsageAlertThresholdPercent || percent == notify.DefaultUsageAlertThresholdPercent {
 		return
 	}
-	merged := maps.Clone(thresholds)
-	merged["default"] = percent
-	viper.Set("usage_alert_thresholds", merged)
+	// Into the file's layer, not viper.Set: an override would outlive later
+	// reloads of the file in watch mode.
+	_ = viper.MergeConfigMap(map[string]any{"usage_alert_thresholds": map[string]any{"default": percent}})
 }
 
 func initConfig() {
