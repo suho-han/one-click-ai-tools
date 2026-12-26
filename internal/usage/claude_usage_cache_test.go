@@ -1,9 +1,11 @@
 package usage
 
 import (
+	"context"
 	"crypto/sha256"
 	"io"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -259,5 +261,33 @@ func TestClaudeUsageCacheHonorsLongRetryAfter(t *testing.T) {
 		if got := readClaudeUsageCache(claudeTestCredential).BackoffUntilMs; got != until.UnixMilli() {
 			t.Fatalf("Retry-After %q: got %v, want %v", retryAfter, time.UnixMilli(got), until)
 		}
+	}
+}
+
+func TestPruneClaudeUsageCachesSkipsLockedFile(t *testing.T) {
+	dir := t.TempDir()
+	origPath := claudeUsageCachePath
+	claudeUsageCachePath = func() string { return filepath.Join(dir, "claude-usage.json") }
+	t.Cleanup(func() { claudeUsageCachePath = origPath })
+	file := claudeUsageCachePath() + ".old"
+	if err := os.WriteFile(file, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-2 * claudeUsageCacheRetention)
+	if err := os.Chtimes(file, old, old); err != nil {
+		t.Fatal(err)
+	}
+	unlock, err := lockFile(context.Background(), file+".lock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pruneClaudeUsageCaches("")
+	if _, err := os.Stat(file); err != nil {
+		t.Fatalf("a cache in use was removed: %v", err)
+	}
+	unlock()
+	pruneClaudeUsageCaches("")
+	if _, err := os.Stat(file); !os.IsNotExist(err) {
+		t.Fatalf("expired cache still there: %v", err)
 	}
 }

@@ -587,15 +587,18 @@ struct ConfigurationSnapshot: Codable, Equatable {
     }
 }
 
+/// The schedule fields are left out unless the user edited them: they change
+/// real jobs, so an unrelated save must not bring back one that was turned off
+/// elsewhere in the meantime.
 struct ConfigurationUpdatePayload: Codable, Equatable {
     let enabledTools: [String]
     let menubarTitleMode: MenubarTitleMode
     let menubarRefreshInterval: String
     let telemetryEnabled: Bool
-    let sessionRefreshEnabled: Bool
-    let sessionRefreshInterval: String
-    let sessionRefreshHour: Int
-    let agentUpdateSchedule: AgentUpdateSchedule
+    let sessionRefreshEnabled: Bool?
+    let sessionRefreshInterval: String?
+    let sessionRefreshHour: Int?
+    let agentUpdateSchedule: AgentUpdateSchedule?
     let agentOrder: [String]
     let alert: AlertSettings
     let accounts: [ConfigAccount]
@@ -702,38 +705,66 @@ struct ConfigurationDraft: Equatable {
         result.sessionRefreshEnabled = pick(\.sessionRefreshEnabled)
         result.sessionRefreshInterval = pick(\.sessionRefreshInterval)
         result.sessionRefreshHour = pick(\.sessionRefreshHour)
-        result.agentUpdateSchedule = pick(\.agentUpdateSchedule)
-        result.alert = pick(\.alert)
-        result.accounts = pick(\.accounts)
+        // One picker sets the first two, so they stay together.
+        if agentUpdateSchedule.pickerValue != base.agentUpdateSchedule.pickerValue {
+            result.agentUpdateSchedule = agentUpdateSchedule
+        }
+        result.agentUpdateSchedule.hour = pick(\.agentUpdateSchedule.hour)
+        result.alert.enabled = pick(\.alert.enabled)
+        result.alert.thresholdPercent = pick(\.alert.thresholdPercent)
+        result.alert.cooldownMinutes = pick(\.alert.cooldownMinutes)
+        result.alert.quietUntil = pick(\.alert.quietUntil)
+        result.alert.thresholds.defaultThreshold = pick(\.alert.thresholds.defaultThreshold)
+        result.alert.thresholds.fiveHours = pick(\.alert.thresholds.fiveHours)
+        result.alert.thresholds.sevenDays = pick(\.alert.thresholds.sevenDays)
+        result.alert.thresholds.monthly = pick(\.alert.thresholds.monthly)
+        result.accounts = rebasedAccounts(from: base.accounts, onto: fresh.accounts)
         result.tools = rebasedTools(from: base.tools, onto: fresh.tools)
         return result
     }
 
-    /// Versions always follow `fresh`; only the selection and the order are
-    /// the user's.
-    private func rebasedTools(from base: [ConfigTool], onto fresh: [ConfigTool]) -> [ConfigTool] {
-        func choice(_ tools: [ConfigTool]) -> [String] {
-            tools.map { "\($0.binaryName)=\($0.enabled)" }
+    /// Accounts the user added, edited or removed since `base` keep that
+    /// change; the others follow `fresh`.
+    private func rebasedAccounts(from base: [ConfigAccount], onto fresh: [ConfigAccount]) -> [ConfigAccount] {
+        let edited = accounts.filter { !base.contains($0) }
+        let removed = base.filter { old in !accounts.contains { $0.id == old.id } }
+        let kept = fresh.compactMap { account -> ConfigAccount? in
+            if removed.contains(where: { $0.id == account.id }) { return nil }
+            return edited.first { $0.id == account.id } ?? account
         }
-        guard choice(tools) != choice(base) else { return fresh }
-        let kept = tools.compactMap { edited -> ConfigTool? in
-            guard var tool = fresh.first(where: { $0.binaryName == edited.binaryName }) else { return nil }
+        return kept + edited.filter { account in !kept.contains { $0.id == account.id } }
+    }
+
+    /// Versions always follow `fresh`. The order and each tool's switch are
+    /// separate edits, so reordering keeps a switch changed elsewhere.
+    private func rebasedTools(from base: [ConfigTool], onto fresh: [ConfigTool]) -> [ConfigTool] {
+        let merged = fresh.map { tool -> ConfigTool in
+            guard let edited = tools.first(where: { $0.binaryName == tool.binaryName }),
+                  let old = base.first(where: { $0.binaryName == tool.binaryName }),
+                  edited.enabled != old.enabled else { return tool }
+            var tool = tool
             tool.enabled = edited.enabled
             return tool
         }
-        return kept + fresh.filter { tool in !kept.contains { $0.binaryName == tool.binaryName } }
+        guard tools.map(\.binaryName) != base.map(\.binaryName) else { return merged }
+        let ordered = tools.compactMap { edited in merged.first { $0.binaryName == edited.binaryName } }
+        return ordered + merged.filter { tool in !ordered.contains { $0.binaryName == tool.binaryName } }
     }
 
-    func updatePayload() -> ConfigurationUpdatePayload {
-        ConfigurationUpdatePayload(
+    /// `base` is the configuration the draft started from.
+    func updatePayload(editedSince base: ConfigurationDraft? = nil) -> ConfigurationUpdatePayload {
+        func edited<Value: Equatable>(_ path: KeyPath<ConfigurationDraft, Value>) -> Value? {
+            self[keyPath: path] == base?[keyPath: path] ? nil : self[keyPath: path]
+        }
+        return ConfigurationUpdatePayload(
             enabledTools: tools.filter(\.enabled).map(\.binaryName),
             menubarTitleMode: menubarTitleMode,
             menubarRefreshInterval: menubarRefreshInterval,
             telemetryEnabled: telemetryEnabled,
-            sessionRefreshEnabled: sessionRefreshEnabled,
-            sessionRefreshInterval: sessionRefreshInterval,
-            sessionRefreshHour: sessionRefreshHour,
-            agentUpdateSchedule: agentUpdateSchedule,
+            sessionRefreshEnabled: edited(\.sessionRefreshEnabled),
+            sessionRefreshInterval: edited(\.sessionRefreshInterval),
+            sessionRefreshHour: edited(\.sessionRefreshHour),
+            agentUpdateSchedule: edited(\.agentUpdateSchedule),
             agentOrder: tools.map(\.binaryName),
             alert: alert,
             accounts: accounts

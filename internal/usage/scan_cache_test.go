@@ -3,6 +3,7 @@ package usage
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -288,7 +289,7 @@ func TestScanCodexLatestLogPersistsResetForEmptiedLog(t *testing.T) {
 	}
 	scan := func(wantWeekly, wantPrimary string) {
 		t.Helper()
-		limits, err := scanCodexLatestLog(logPath)
+		limits, err := scanCodexLatestLog(context.Background(), logPath)
 		weekly, primary := limits.current(time.Now())
 		if err != nil || weekly != wantWeekly || primary != wantPrimary {
 			t.Fatalf("scan = 7d %q 5h %q err %v; want %q/%q", weekly, primary, err, wantWeekly, wantPrimary)
@@ -319,13 +320,13 @@ func TestScanCodexLatestLogUnchangedDoesNotRewriteCache(t *testing.T) {
 	old := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
 	assertNoRewrite := func() {
 		t.Helper()
-		if _, err := scanCodexLatestLog(logPath); err != nil {
+		if _, err := scanCodexLatestLog(context.Background(), logPath); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.Chtimes(codexScanCachePath(), old, old); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := scanCodexLatestLog(logPath); err != nil {
+		if _, err := scanCodexLatestLog(context.Background(), logPath); err != nil {
 			t.Fatal(err)
 		}
 		info, err := os.Stat(codexScanCachePath())
@@ -593,5 +594,23 @@ func TestClaudeKeychainProbeCachesAndInvalidates(t *testing.T) {
 	_, _ = readClaudeKeychainCredentials(t.Context(), credsFile)
 	if calls != 4 {
 		t.Fatalf("security probe called %d times after TTL, want 4", calls)
+	}
+}
+
+func TestCodexScanStopsWhenCanceled(t *testing.T) {
+	isolateUsageScanCaches(t)
+	logPath := filepath.Join(t.TempDir(), "rollout.jsonl")
+	line := `{"type":"event_msg","payload":{"type":"token_count","rate_limits":{"primary":{"used_percent":16,"window_minutes":300}}}}` + "\n"
+	if err := os.WriteFile(logPath, []byte(line), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := scanCodexLatestLog(ctx, logPath); !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", err)
+	}
+	limits, err := scanCodexLatestLog(context.Background(), logPath)
+	if _, primary := limits.current(time.Now()); err != nil || primary != "16.0" {
+		t.Fatalf("scan after cancel = %q, %v", primary, err)
 	}
 }

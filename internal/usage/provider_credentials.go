@@ -282,7 +282,9 @@ func redactCredentialMessage(message, key string) string {
 	// A body truncated before it got here can hold only the start of the key,
 	// right before the marker or at the very end. Longest prefix goes first.
 	for _, value := range forms {
-		for n := len(value) - 1; n >= minCutCredentialPrefix; n-- {
+		// A prefix longer than the message cannot be in it. Keys can be several
+		// kilobytes long, and this runs on every fetch.
+		for n := min(len(value)-1, len(message)); n >= minCutCredentialPrefix; n-- {
 			prefix := value[:n]
 			message = strings.ReplaceAll(message, prefix+truncationMarker, "[redacted]"+truncationMarker)
 			if strings.HasSuffix(message, prefix) {

@@ -257,6 +257,7 @@ final class UsageViewModel: ObservableObject {
         case .failure(let message):
             if hasSuccessfulSnapshot {
                 refreshError = message
+                snapshot = snapshot.droppingExpiredLastGood()
             } else {
                 snapshot = .error(message: message, refreshInterval: currentRefreshInterval())
             }

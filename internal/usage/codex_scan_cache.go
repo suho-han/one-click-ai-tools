@@ -1,6 +1,7 @@
 package usage
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -102,7 +103,7 @@ func applyCodexTokenCountLine(line []byte, state *codexLocalRateLimits) {
 
 // scanCodexLatestLog returns the last 7d and 5h windows found in path,
 // reusing the persisted offset so unchanged logs are not reopened.
-func scanCodexLatestLog(path string) (codexLocalRateLimits, error) {
+func scanCodexLatestLog(ctx context.Context, path string) (codexLocalRateLimits, error) {
 	info, err := os.Stat(path)
 	if err != nil {
 		return codexLocalRateLimits{}, err
@@ -129,7 +130,7 @@ func scanCodexLatestLog(path string) (codexLocalRateLimits, error) {
 	}
 
 	state := *cache.LimitsV2
-	offset, scanErr := scanJSONLFromOffset(path, cache.Offset, func(line []byte) {
+	offset, scanErr := scanJSONLFromOffsetContext(ctx, path, cache.Offset, func(line []byte) {
 		applyCodexTokenCountLine(line, &state)
 	})
 	cache.Offset = offset

@@ -189,7 +189,7 @@ func removeLaunchItem(label string, unload bool) error {
 	}
 	plistPath := launchItemPath(home, label)
 	if unload {
-		_, _ = launchctlRun("unload", plistPath)
+		_, _ = launchctlRun(launchctlUnloadArgs(plistPath, label)...)
 	}
 	if err := os.Remove(plistPath); err != nil && !os.IsNotExist(err) {
 		return err

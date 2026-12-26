@@ -202,52 +202,34 @@ func scheduleTiming(s schedule.Scheduler, task schedule.Task, status string) str
 	return fmt.Sprintf(" (%s; log ~/.oct/logs/%s.log)", schedule.FormatSchedule(state.Interval, state.Hour), task)
 }
 
-// setSessionRefreshJob registers or removes the session-refresh job and
-// returns a func that puts the previous one back.
-func setSessionRefreshJob(s schedule.Scheduler, enabled bool, interval string, hour int) (undo func() error, err error) {
-	const task = schedule.SessionRefreshTask
-	previous, err := s.Describe(task)
-	if err != nil {
-		return nil, fmt.Errorf("failed to read the current session-refresh schedule: %w", err)
-	}
+// setSessionRefreshJob registers or removes the session-refresh job. Disable
+// always asks the platform, because a job can be loaded without its file.
+func setSessionRefreshJob(s schedule.Scheduler, enabled bool, interval string, hour int) error {
 	if enabled {
-		if err := s.Enable(task, interval, hour); err != nil {
-			return nil, fmt.Errorf("failed to enable schedule: %w", err)
-		}
-	} else if previous.Enabled {
-		if err := s.Disable(task); err != nil {
-			return nil, fmt.Errorf("failed to disable schedule: %w", err)
-		}
-	}
-	return func() error {
-		var err error
-		switch {
-		case previous.Enabled && previous.Interval != "":
-			err = s.Enable(task, previous.Interval, previous.Hour)
-		case previous.Enabled:
-			err = errors.New("its previous timing is unknown")
-		case enabled:
-			err = s.Disable(task)
-		}
-		if err != nil {
-			return fmt.Errorf("failed to restore the previous session-refresh schedule: %w", err)
+		if err := s.Enable(schedule.SessionRefreshTask, interval, hour); err != nil {
+			return fmt.Errorf("failed to enable schedule: %w", err)
 		}
 		return nil
-	}, nil
+	}
+	if err := s.Disable(schedule.SessionRefreshTask); err != nil {
+		return fmt.Errorf("failed to disable schedule: %w", err)
+	}
+	return nil
 }
 
 // saveSessionRefresh keeps the session-refresh job and its saved config in
-// step: a failed config write puts the previous job back.
+// step. The config goes first: its previous state can always be put back,
+// while a replaced job cannot when the platform does not report its timing.
 func saveSessionRefresh(s schedule.Scheduler, enabled bool, interval string, hour int) error {
-	undo, err := setSessionRefreshJob(s, enabled, interval, hour)
-	if err != nil {
-		return err
-	}
 	viper.Set("session_refresh_enabled", enabled)
 	viper.Set("session_refresh_interval", interval)
 	viper.Set("session_refresh_hour", hour)
-	if err := writeConfig(); err != nil {
-		return errors.Join(fmt.Errorf("failed to write config: %w", err), undo())
+	undoConfig, err := writeConfigWithUndo()
+	if err != nil {
+		return fmt.Errorf("failed to write config: %w", err)
+	}
+	if err := setSessionRefreshJob(s, enabled, interval, hour); err != nil {
+		return errors.Join(err, undoConfig())
 	}
 	return nil
 }

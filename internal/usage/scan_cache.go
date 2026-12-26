@@ -49,7 +49,9 @@ func defaultUsageScanCachePath(name string) string {
 }
 
 func defaultCodexScanCachePath() string {
-	return defaultUsageScanCachePath("codex-scan-cache.json")
+	// oct 0.1.13 and earlier cannot read this format and would report 0% from
+	// it, so the file does not share their name.
+	return defaultUsageScanCachePath("codex-scan-cache-v2.json")
 }
 
 func defaultCopilotScanCachePath() string {

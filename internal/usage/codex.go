@@ -109,7 +109,7 @@ func FetchCodexUsageForHome(ctx context.Context, home string, provider string) U
 	// The persisted scan cache resumes at the previous offset, so an
 	// unchanged log is not reopened and a grown log only parses appended
 	// token_count events.
-	limits, scanErr := scanCodexLatestLog(latestLog)
+	limits, scanErr := scanCodexLatestLog(ctx, latestLog)
 	lastWeeklyPercent, lastPrimaryPercent := limits.current(time.Now())
 	if scanErr != nil && lastWeeklyPercent == "" && lastPrimaryPercent == "" {
 		result.Message = fmt.Sprintf("Failed to scan latest log: %v", scanErr)

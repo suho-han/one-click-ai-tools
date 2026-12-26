@@ -183,6 +183,10 @@ func TestDisableLaunchItemRemovesPlistAndUnloads(t *testing.T) {
 	if err := DisableLaunchItem("com.oct.menubar"); err != nil {
 		t.Fatalf("DisableLaunchItem without plist: %v", err)
 	}
+	// Its job may still be loaded, and only the label can unload it now.
+	if last := (*calls)[len(*calls)-1]; last != "remove com.oct.menubar" {
+		t.Fatalf("launchctl call without a plist = %q", last)
+	}
 }
 
 func TestRemoveLaunchItemLeavesTheJobLoaded(t *testing.T) {

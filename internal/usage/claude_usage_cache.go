@@ -99,9 +99,32 @@ func pruneClaudeUsageCaches(keep string) {
 		if file == keep || strings.HasSuffix(file, ".lock") {
 			continue
 		}
-		if info, err := os.Stat(file); err == nil && time.Since(info.ModTime()) > claudeUsageCacheRetention {
-			_ = os.Remove(file)
+		if claudeUsageCacheExpired(file) {
+			removeExpiredClaudeUsageCache(file)
 		}
+	}
+}
+
+func claudeUsageCacheExpired(file string) bool {
+	info, err := os.Stat(file)
+	return err == nil && time.Since(info.ModTime()) > claudeUsageCacheRetention
+}
+
+// removeExpiredClaudeUsageCache checks again under the token's own lock, so a
+// process that is refreshing this file keeps it. A held lock means it is in use.
+func removeExpiredClaudeUsageCache(file string) {
+	lock, err := os.OpenFile(file+".lock", os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return
+	}
+	defer lock.Close()
+	unlock, acquired, err := tryLockFile(lock)
+	if err != nil || !acquired {
+		return
+	}
+	defer unlock()
+	if claudeUsageCacheExpired(file) {
+		_ = os.Remove(file)
 	}
 }
 
