@@ -16,13 +16,17 @@ final class OctDialogTests: XCTestCase {
     }
 
     func testLongDetailsScrollInsteadOfGrowingTheDialog() {
-        XCTAssertLessThan(OctDialogView.detailsHeight("one line"), 40)
-        let long = Array(repeating: "npm error 404 not found", count: 200).joined(separator: "\n")
-        XCTAssertEqual(OctDialogView.detailsHeight(long), OctDialogView.maxDetailsHeight)
+        func size(_ details: String) -> NSSize {
+            NSHostingView(rootView: OctDialogView(dialog: .failure(title: "Failed", details: details)) { _ in }).fittingSize
+        }
+        let line = "npm error 404 not found"
+        let short = size(line)
+        let long = size(Array(repeating: line, count: 200).joined(separator: "\n"))
 
-        let view = NSHostingView(rootView: OctDialogView(dialog: .failure(title: "Failed", details: long)) { _ in })
-        XCTAssertEqual(view.fittingSize.width, OctDialogView.width)
-        XCTAssertLessThan(view.fittingSize.height, 300)
+        XCTAssertEqual(short.width, OctDialogView.width)
+        XCTAssertEqual(long.width, OctDialogView.width)
+        XCTAssertGreaterThan(long.height, short.height)
+        XCTAssertLessThan(long.height, short.height + OctDialogView.maxDetailsHeight)
     }
 
     func testPanelSitsInTheTopTrailingCornerOfItsScreen() {

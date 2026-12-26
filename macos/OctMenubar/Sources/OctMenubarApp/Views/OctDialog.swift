@@ -54,24 +54,10 @@ struct OctDialogView: View {
     static let cornerRadius: CGFloat = 16
     static let maxDetailsHeight: CGFloat = 140
     private static let padding: CGFloat = 16
-    private static let detailsInset: CGFloat = 8
-    private static let detailsFont = NSFont.systemFont(ofSize: 11)
-    private static let detailsTextWidth = width - 2 * (padding + detailsInset)
 
     let dialog: OctDialog
     /// Gets the index of the pressed button.
     let onChoice: (Int) -> Void
-
-    /// Measured up front, because a ScrollView has no height of its own and
-    /// the panel is sized once, before it is shown.
-    static func detailsHeight(_ text: String) -> CGFloat {
-        let bounds = (text as NSString).boundingRect(
-            with: NSSize(width: detailsTextWidth, height: .greatestFiniteMagnitude),
-            options: [.usesLineFragmentOrigin, .usesFontLeading],
-            attributes: [.font: detailsFont]
-        )
-        return min(ceil(bounds.height) + 2 * detailsInset, maxDetailsHeight)
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -88,7 +74,7 @@ struct OctDialogView: View {
                     }
                 }
                 .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
             }
             if !dialog.details.isEmpty {
                 details
@@ -119,9 +105,13 @@ struct OctDialogView: View {
     }
 
     private var icon: some View {
-        Image(nsImage: OctStatusIcon.headerImage)
-            .resizable()
-            .frame(width: 32, height: 32)
+        // A dark tile in both appearances: the logo has a white center.
+        RoundedRectangle(cornerRadius: 9, style: .continuous)
+            .fill(Color(red: 0.08, green: 0.11, blue: 0.17))
+            .frame(width: 36, height: 36)
+            .overlay {
+                Image(nsImage: OctStatusIcon.headerImage)
+            }
             .overlay(alignment: .bottomTrailing) {
                 if let badge {
                     Image(systemName: badge.symbol)
@@ -146,35 +136,23 @@ struct OctDialogView: View {
     private var details: some View {
         ScrollView(.vertical) {
             Text(dialog.details)
-                .font(Font(Self.detailsFont))
+                .font(.system(size: 11))
                 .foregroundStyle(.secondary)
                 .textSelection(.enabled)
-                .frame(width: Self.detailsTextWidth, alignment: .leading)
-                .padding(Self.detailsInset)
+                .padding(8)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(height: Self.detailsHeight(dialog.details))
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        // As tall as the text, up to the limit.
+        .frame(maxHeight: Self.maxDetailsHeight)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
-    @ViewBuilder
     private func button(_ index: Int, fillsWidth: Bool) -> some View {
         let item = dialog.buttons[index]
-        let base = Button {
-            onChoice(index)
-        } label: {
-            Text(item.title)
-                .font(.system(size: 12, weight: .medium))
-                .frame(minWidth: 52, maxWidth: fillsWidth ? .infinity : nil)
-        }
-        .controlSize(.large)
-        switch item.role {
-        case .primary:
-            base.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
-        case .destructive:
-            base.buttonStyle(.borderedProminent).tint(.red)
-        case .secondary, .cancel:
-            base.buttonStyle(.bordered)
-        }
+        return Button(item.title) { onChoice(index) }
+            .buttonStyle(OctDialogButtonStyle(role: item.role, fillsWidth: fillsWidth))
+            .keyboardShortcut(item.role == .primary ? .defaultAction : nil)
     }
 
     /// Takes Esc for the cancel button. Separate, because a button has room
@@ -185,6 +163,36 @@ struct OctDialogView: View {
             .buttonStyle(.plain)
             .opacity(0)
             .accessibilityHidden(true)
+    }
+}
+
+/// Drawn by hand because the native prominent style turns gray in a window
+/// without focus, which is how the floating panel usually appears.
+private struct OctDialogButtonStyle: ButtonStyle {
+    let role: OctDialog.Button.Role
+    let fillsWidth: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
+        configuration.label
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(isProminent ? Color.white : Color.primary)
+            .frame(minWidth: 52, maxWidth: fillsWidth ? .infinity : nil)
+            .padding(.horizontal, 12)
+            .frame(height: 28)
+            .background(fill, in: shape)
+            .overlay(shape.fill(Color.black.opacity(configuration.isPressed ? 0.15 : 0)))
+            .contentShape(shape)
+    }
+
+    private var isProminent: Bool { role == .primary || role == .destructive }
+
+    private var fill: Color {
+        switch role {
+        case .primary: Color(nsColor: .controlAccentColor)
+        case .destructive: Color(nsColor: .systemRed)
+        case .secondary, .cancel: Color.primary.opacity(0.1)
+        }
     }
 }
 
