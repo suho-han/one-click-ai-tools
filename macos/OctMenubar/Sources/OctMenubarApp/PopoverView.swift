@@ -13,6 +13,8 @@ struct PopoverView: View {
     /// List height until the real one has been measured.
     private static let initialListHeight: CGFloat = 300
 
+    private static let minDialogHeight: CGFloat = 320
+
     @State private var measuredListHeight: CGFloat = 0
 
     private let providerColumnSpacing: CGFloat = 10
@@ -31,22 +33,48 @@ struct PopoverView: View {
         }
         .frame(width: Self.popoverWidth, alignment: .topLeading)
         .fixedSize(horizontal: false, vertical: true)
-        .alert("Could Not Restart", isPresented: Binding(
-            get: { viewModel.restartError != nil },
-            set: { if !$0 { viewModel.restartError = nil } }
-        )) {
-            Button("Dismiss", role: .cancel) {}
-        } message: {
-            Text("oct is still running. \(viewModel.restartError ?? "")")
+        // A popover with few cards is shorter than a dialog.
+        .frame(minHeight: dialog == nil ? nil : Self.minDialogHeight, alignment: .top)
+        .background(Color(nsColor: .windowBackgroundColor))
+        .octDialog(dialog?.content) { dialog?.onChoice($0) }
+    }
+
+    /// The dialog over the popover and what its buttons do. One at a time;
+    /// the next shows once this one's state is cleared.
+    private var dialog: (content: OctDialog, onChoice: (Int) -> Void)? {
+        if let error = viewModel.restartError {
+            return (
+                .failure(title: "Could not restart", message: "oct is still running.", details: error),
+                { _ in viewModel.restartError = nil }
+            )
         }
-        .alert("Could Not Open Terminal", isPresented: Binding(
-            get: { viewModel.reconnectError != nil },
-            set: { if !$0 { viewModel.reconnectError = nil } }
-        )) {
-            Button("Dismiss", role: .cancel) {}
-        } message: {
-            Text(viewModel.reconnectError ?? "")
+        if let error = viewModel.reconnectError {
+            return (
+                .failure(title: "Could not open Terminal", details: error),
+                { _ in viewModel.reconnectError = nil }
+            )
         }
+        if let error = viewModel.resetCreditError {
+            return (
+                .failure(title: "Reset failed", details: error),
+                { _ in viewModel.resetCreditError = nil }
+            )
+        }
+        if let card = viewModel.pendingResetCreditCard {
+            return (
+                OctDialog(
+                    kind: .warning,
+                    title: "Reset \(card.name) usage now?",
+                    message: "One of \(card.resetCredits ?? 0) remaining credits will be spent to clear this account's rate-limit windows immediately. Credits do not renew.",
+                    buttons: [
+                        .init(title: "Use 1 reset credit", role: .destructive),
+                        .init(title: "Cancel", role: .cancel),
+                    ]
+                ),
+                { $0 == 0 ? viewModel.confirmResetCredit() : viewModel.cancelResetCredit() }
+            )
+        }
+        return nil
     }
 
     // First-load state: no placeholder provider cards, just a spinner between
@@ -82,10 +110,6 @@ struct PopoverView: View {
     }
 
     private var loadedContent: some View {
-        withResetCreditAlerts(loadedLayout)
-    }
-
-    private var loadedLayout: some View {
         let height = Self.listHeight(measured: measuredListHeight)
         let scrolls = measuredListHeight > height
         return VStack(alignment: .leading, spacing: 16) {
@@ -127,38 +151,6 @@ struct PopoverView: View {
         }
         .padding(16)
         .background(Color(nsColor: .windowBackgroundColor))
-    }
-
-    /// Confirmation and failure dialogs for the reset-credit spend. Both sit
-    /// on the popover itself — the tap happens on a provider card's badge,
-    /// but the decision (and any error) belongs to the whole window. The two
-    /// are never active at once (a pending card OR an error), so chaining
-    /// them on one node is safe.
-    private func withResetCreditAlerts<V: View>(_ content: V) -> some View {
-        content
-            .alert(
-                "Reset \(viewModel.pendingResetCreditCard?.name ?? "") usage now?",
-                isPresented: Binding(
-                    get: { viewModel.pendingResetCreditCard != nil },
-                    set: { shown in if !shown { viewModel.cancelResetCredit() } }
-                )
-            ) {
-                Button("Use 1 Reset Credit", role: .destructive) { viewModel.confirmResetCredit() }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("One of \(viewModel.pendingResetCreditCard?.resetCredits ?? 0) remaining credits will be spent to clear this account's rate-limit windows immediately. Credits do not renew.")
-            }
-            .alert(
-                "Reset Failed",
-                isPresented: Binding(
-                    get: { viewModel.resetCreditError != nil },
-                    set: { shown in if !shown { viewModel.resetCreditError = nil } }
-                )
-            ) {
-                Button("Dismiss", role: .cancel) {}
-            } message: {
-                Text(viewModel.resetCreditError ?? "")
-            }
     }
 
     private var providerSection: some View {
