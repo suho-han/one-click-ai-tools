@@ -53,6 +53,8 @@ enum FailureReport {
     ) -> String {
         // Redact first: a cut through a secret could hide it from the rules.
         let safeDetails = shortened(redacted(details, home: home))
+        // The system string starts with "Version".
+        let system = system.replacingOccurrences(of: "Version ", with: "")
         return "\(title)\n\n\(safeDetails)\n\noct menu bar app \(version), macOS \(system)"
     }
 

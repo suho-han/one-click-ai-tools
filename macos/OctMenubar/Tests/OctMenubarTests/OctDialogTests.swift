@@ -81,7 +81,7 @@ final class FailureReportTests: XCTestCase {
             account 123e4567-e89b-12d3-a456-426614174000
             """,
             version: "v1.2.3",
-            system: "26.5",
+            system: "Version 26.5 (Build 1)",
             home: "/Users/jane"
         )
         for secret in [
@@ -92,7 +92,7 @@ final class FailureReportTests: XCTestCase {
         }
         XCTAssertTrue(report.hasPrefix("oct couldn't be updated"))
         XCTAssertTrue(report.contains("~/.oct/config.json: denied"), report)
-        XCTAssertTrue(report.contains("v1.2.3, macOS 26.5"))
+        XCTAssertTrue(report.contains("v1.2.3, macOS 26.5 (Build 1)"))
     }
 
     @MainActor
