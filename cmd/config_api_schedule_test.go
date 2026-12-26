@@ -382,3 +382,30 @@ func TestFailedJobChangeRestoresConfigFile(t *testing.T) {
 		})
 	}
 }
+
+func TestConfigListTextReportsRegisteredSessionRefresh(t *testing.T) {
+	viper.Reset()
+	t.Cleanup(viper.Reset)
+	viper.Set("session_refresh_enabled", true)
+	viper.Set("session_refresh_interval", "daily")
+	fake := &fakeConfigScheduler{}
+	withFakeConfigScheduler(t, fake)
+	var output bytes.Buffer
+	configListCmd.SetOut(&output)
+	t.Cleanup(func() { configListCmd.SetOut(nil) })
+	list := func(want string) {
+		t.Helper()
+		output.Reset()
+		if err := configListCmd.RunE(configListCmd, nil); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(output.String(), want) {
+			t.Fatalf("output = %s\nwant %q", output.String(), want)
+		}
+	}
+	list("Session refresh enabled: false\n")
+	fake.refresh = schedule.CurrentSchedule{Enabled: true, Interval: "6h"}
+	list("Session refresh enabled: true\nSession refresh interval: 6h\n")
+	fake.describeErr = errors.New("crontab read failed")
+	list("Session refresh: unknown (")
+}

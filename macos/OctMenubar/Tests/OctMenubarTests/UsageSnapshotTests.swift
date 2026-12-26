@@ -1144,6 +1144,16 @@ final class UsageSnapshotTests: XCTestCase {
         XCTAssertEqual(PopoverView.listHeight(measured: 5000), PopoverView.maxListHeight)
     }
 
+    func testProviderCardsFillTheShorterColumn() {
+        // A tall first card: the next ones stack beside it.
+        let (slots, height) = BalancedColumnsLayout.arrange(heights: [200, 60, 60, 100, 50], spacing: 10)
+        XCTAssertEqual(slots.map(\.column), [0, 1, 1, 1, 0])
+        XCTAssertEqual(slots.map(\.y), [0, 0, 70, 140, 210])
+        XCTAssertEqual(height, 260)
+        XCTAssertEqual(BalancedColumnsLayout.arrange(heights: [80, 80, 80, 80], spacing: 10).slots.map(\.column), [0, 1, 0, 1])
+        XCTAssertEqual(BalancedColumnsLayout.arrange(heights: [], spacing: 10).height, 0)
+    }
+
     /// The real popover content, sized the way NSPopover asks for it: a longer
     /// list must grow it, and only up to the cap.
     @MainActor

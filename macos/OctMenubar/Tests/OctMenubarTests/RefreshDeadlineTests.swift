@@ -123,7 +123,10 @@ final class RefreshDeadlineTests: XCTestCase {
         addTeardownBlock { try? FileManager.default.removeItem(atPath: stub.path + "-calls") }
         let viewModel = UsageViewModel(
             service: OctCLIService(executableURL: stub),
-            configurationStore: ConfigurationStore()
+            configurationStore: ConfigurationStore(),
+            // The stub succeeds only once; the stream helper would race the
+            // one-shot fetch for that single good answer.
+            usesUsageStream: false
         )
         let loaded = await waitFor(5) {
             !viewModel.isRefreshing && viewModel.snapshot.providers.first?.status == .ok

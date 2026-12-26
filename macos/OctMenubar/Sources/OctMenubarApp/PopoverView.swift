@@ -179,12 +179,9 @@ struct PopoverView: View {
                     )
             }
 
-            // Eager two-column layout (left column = even indices, matching
-            // the old LazyVGrid's row-major fill). LazyVGrid measures its
-            // children without a width proposal and doesn't re-measure, so
-            // the cards' full-width usage rows reported too little height
-            // and spilled past the card background. Provider counts are
-            // small, so eager layout costs nothing and sizes correctly.
+            // LazyVGrid measures its children without a width proposal and
+            // doesn't re-measure, so the cards' full-width usage rows reported
+            // too little height and spilled past the card background.
             let providers = viewModel.snapshot.providers
             if providers.isEmpty {
                 Text("No provider is selected. Choose the ones to show in Settings.")
@@ -194,16 +191,15 @@ struct PopoverView: View {
             // Column widths were measured once in UsageSnapshot.from, so each
             // column fits its widest content and body updates skip re-measuring.
             let columnWidths = viewModel.snapshot.rowColumnWidths
-            HStack(alignment: .top, spacing: providerColumnSpacing) {
-                providerColumn(providers.enumerated().filter { $0.offset.isMultiple(of: 2) }.map(\.element), columnWidths: columnWidths)
-                providerColumn(providers.enumerated().filter { !$0.offset.isMultiple(of: 2) }.map(\.element), columnWidths: columnWidths)
+            BalancedColumnsLayout(spacing: providerColumnSpacing) {
+                providerCards(providers, columnWidths: columnWidths)
             }
         }
     }
 
-    private func providerColumn(_ providers: [ProviderCard], columnWidths: UsageRowMetrics.ColumnWidths) -> some View {
-        VStack(alignment: .leading, spacing: providerColumnSpacing) {
-            ForEach(providers) { provider in
+    private func providerCards(_ providers: [ProviderCard], columnWidths: UsageRowMetrics.ColumnWidths) -> some View {
+        ForEach(providers) { provider in
+            Group {
                 let isCodex = provider.name == "codex" || provider.name.hasPrefix("codex:")
                 ProviderCardView(
                     provider: provider,
@@ -217,7 +213,57 @@ struct PopoverView: View {
                     isOpeningReconnectTerminal: viewModel.isOpeningReconnectTerminal
                 )
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Two equal columns. Each card, in order, goes to the column that is shorter
+/// so far, so one tall card does not leave the other column half empty.
+struct BalancedColumnsLayout: Layout {
+    let spacing: CGFloat
+
+    struct Slot: Equatable {
+        let column: Int
+        let y: CGFloat
+    }
+
+    static func arrange(heights: [CGFloat], spacing: CGFloat) -> (slots: [Slot], height: CGFloat) {
+        var bottoms: [CGFloat] = [0, 0]
+        var slots: [Slot] = []
+        for height in heights {
+            let column = bottoms[1] < bottoms[0] ? 1 : 0
+            let y = bottoms[column] > 0 ? bottoms[column] + spacing : 0
+            slots.append(Slot(column: column, y: y))
+            bottoms[column] = y + height
+        }
+        return (slots, max(bottoms[0], bottoms[1]))
+    }
+
+    private func cardWidth(in width: CGFloat) -> CGFloat {
+        max((width - spacing) / 2, 0)
+    }
+
+    private func measure(_ subviews: Subviews, columnWidth: CGFloat) -> [CGFloat] {
+        subviews.map { $0.sizeThatFits(ProposedViewSize(width: columnWidth, height: nil)).height }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.replacingUnspecifiedDimensions(by: CGSize(width: 608, height: 0)).width
+        let heights = measure(subviews, columnWidth: cardWidth(in: width))
+        return CGSize(width: width, height: Self.arrange(heights: heights, spacing: spacing).height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let columnWidth = cardWidth(in: bounds.width)
+        let heights = measure(subviews, columnWidth: columnWidth)
+        let slots = Self.arrange(heights: heights, spacing: spacing).slots
+        for (index, subview) in subviews.enumerated() {
+            let x = bounds.minX + CGFloat(slots[index].column) * (columnWidth + spacing)
+            subview.place(
+                at: CGPoint(x: x, y: bounds.minY + slots[index].y),
+                proposal: ProposedViewSize(width: columnWidth, height: heights[index])
+            )
+        }
     }
 }
