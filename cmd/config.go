@@ -698,9 +698,16 @@ var configListCmd = &cobra.Command{
 		titleMode := normalizedMenubarTitleMode(viper.GetString("menubar_title_mode"))
 		fmt.Fprintf(out, "Menubar title mode: %s\n", titleMode)
 		fmt.Fprintf(out, "Usage analytics enabled: %t\n", viper.GetBool("telemetry_enabled"))
-		fmt.Fprintf(out, "Session refresh enabled: %v\n", viper.GetBool("session_refresh_enabled"))
-		fmt.Fprintf(out, "Session refresh interval: %s\n", viper.GetString("session_refresh_interval"))
-		fmt.Fprintf(out, "Session refresh hour: %d\n\n", viper.GetInt("session_refresh_hour"))
+		// The registered job, like the JSON output and the settings window: the
+		// saved value alone can say "enabled" with no job behind it.
+		refresh, err := buildSessionRefreshSnapshot()
+		if err != nil {
+			fmt.Fprintf(out, "Session refresh: unknown (%v)\n\n", err)
+		} else {
+			fmt.Fprintf(out, "Session refresh enabled: %v\n", refresh.Enabled)
+			fmt.Fprintf(out, "Session refresh interval: %s\n", refresh.Interval)
+			fmt.Fprintf(out, "Session refresh hour: %d\n\n", refresh.Hour)
+		}
 		fmt.Fprintln(out, "Enabled tools (agent-update):")
 
 		for _, t := range update.Tools {
