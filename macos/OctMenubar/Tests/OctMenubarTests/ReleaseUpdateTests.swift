@@ -281,7 +281,7 @@ final class ReleaseUpdateInstallerTests: XCTestCase {
         await installer.performUpdate()
 
         XCTAssertFalse(installer.isUpdating, "a finished update must release the busy flag")
-        XCTAssertEqual(titles, ["oct update failed"])
+        XCTAssertEqual(titles, ["oct couldn't be updated"])
         XCTAssertFalse(buttonTitles.contains("Restart"), "nothing new to restart into after a failed update")
         XCTAssertEqual(restarts, 0)
     }
@@ -357,7 +357,7 @@ final class ReleaseUpdateInstallerTests: XCTestCase {
 
         await installer.performUpdate()
 
-        XCTAssertEqual(titles, ["oct update finished", "Restart failed"])
+        XCTAssertEqual(titles, ["oct update finished", "oct was updated but couldn't restart"])
         XCTAssertTrue(details[1].contains("/bin/zsh"), "the spawn error must reach the user: \(details[1])")
         XCTAssertFalse(installer.isUpdating)
     }

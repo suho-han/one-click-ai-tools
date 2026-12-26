@@ -4,12 +4,12 @@ import SwiftUI
 /// Content of an oct dialog, used instead of NSAlert and SwiftUI's `.alert`.
 /// It is shown over its own window (`octDialog(_:onChoice:)`) or, when no
 /// window is open, in a floating panel (`OctDialogPresenter`).
-struct OctDialog: Equatable {
+struct OctDialog: Hashable {
     enum Kind {
         case info, success, warning
     }
 
-    struct Button: Equatable {
+    struct Button: Hashable {
         enum Role {
             /// Prominent, pressed by Return.
             case primary
@@ -29,6 +29,8 @@ struct OctDialog: Equatable {
     var message = ""
     /// Raw output or an error, in a scrolling box below the message.
     var details = ""
+    /// Offers to send the title and the details to the oct developers.
+    var offersFeedback = false
     /// Most important first; that one is drawn at the trailing edge.
     let buttons: [Button]
 
@@ -38,12 +40,17 @@ struct OctDialog: Equatable {
         buttons.firstIndex { $0.role == .cancel } ?? buttons.count - 1
     }
 
-    static func failure(title: String, message: String = "", details: String) -> OctDialog {
+    /// - Parameters:
+    ///   - message: what to do next, in plain words; derived from the
+    ///     details when left out.
+    ///   - details: the raw error.
+    static func failure(title: String, message: String? = nil, details: String) -> OctDialog {
         OctDialog(
             kind: .warning,
             title: title,
-            message: message,
+            message: message ?? FailureAdvice.text(for: details),
             details: details,
+            offersFeedback: true,
             buttons: [Button(title: "Dismiss", role: .primary)]
         )
     }
@@ -59,36 +66,20 @@ struct OctDialogView: View {
     /// Gets the index of the pressed button.
     let onChoice: (Int) -> Void
 
+    @State private var isWritingFeedback = false
+    @StateObject private var feedback = FeedbackStore(
+        service: FeedbackService(endpoint: FeedbackService.configuredEndpoint())
+    )
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 12) {
-                icon
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(dialog.title)
-                        .font(.system(size: 13, weight: .semibold))
-                        .accessibilityAddTraits(.isHeader)
-                    if !dialog.message.isEmpty {
-                        Text(dialog.message)
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+            if !isWritingFeedback {
+                question
+            } else if feedback.wasSent {
+                feedbackSent
+            } else {
+                feedbackForm
             }
-            if !dialog.details.isEmpty {
-                details
-            }
-            // Three long titles do not fit in one row.
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) {
-                    ForEach(dialog.buttons.indices.reversed(), id: \.self) { button($0, fillsWidth: false) }
-                }
-                VStack(spacing: 8) {
-                    ForEach(dialog.buttons.indices, id: \.self) { button($0, fillsWidth: true) }
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .padding(Self.padding)
         .frame(width: Self.width)
@@ -100,11 +91,102 @@ struct OctDialogView: View {
         .accessibilityAddTraits(.isModal)
     }
 
+    @ViewBuilder
+    private var question: some View {
+        header(title: dialog.title, message: dialog.message, badge: badge)
+        if !dialog.details.isEmpty {
+            details
+        }
+        // Three long titles do not fit in one row.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                if dialog.offersFeedback, feedback.isAvailable {
+                    Button("Send feedback…", action: startFeedback)
+                        .buttonStyle(OctDialogButtonStyle(role: .secondary))
+                }
+                Spacer(minLength: 0)
+                ForEach(dialog.buttons.indices.reversed(), id: \.self) { button($0, fillsWidth: false) }
+            }
+            VStack(spacing: 8) {
+                ForEach(dialog.buttons.indices, id: \.self) { button($0, fillsWidth: true) }
+            }
+        }
+    }
+
+    private func startFeedback() {
+        // Going back and forth keeps what the user wrote.
+        if feedback.message.isEmpty {
+            feedback.message = FailureReport.text(title: dialog.title, details: dialog.details)
+        }
+        isWritingFeedback = true
+    }
+
+    @ViewBuilder
+    private var feedbackForm: some View {
+        header(
+            title: "Send feedback",
+            message: "Only this text is sent, privately to the oct developers, and kept for 90 days. Add what you were doing and remove anything personal.",
+            badge: nil
+        )
+        TextEditor(text: $feedback.message)
+            .font(.system(size: 11))
+            .scrollContentBackground(.hidden)
+            .padding(4)
+            .frame(height: 110)
+            .background(detailsBackground)
+            .accessibilityLabel("Feedback message")
+            .disabled(feedback.isSubmitting)
+        if feedback.messageByteCount > 4000 {
+            SettingsFeedbackMessage(feedback: .warning("The text is too long. Shorten it a little to send it."), compact: true)
+        } else if let status = feedback.status {
+            SettingsFeedbackMessage(feedback: status, compact: true)
+        }
+        HStack(spacing: 8) {
+            Spacer(minLength: 0)
+            Button("Back") { isWritingFeedback = false }
+                .buttonStyle(OctDialogButtonStyle(role: .cancel))
+            Button(feedback.isSubmitting ? "Sending…" : "Send") { Task { await feedback.submit() } }
+                .buttonStyle(OctDialogButtonStyle(role: .primary))
+                // Plain Return starts a new line in the text.
+                .keyboardShortcut(.return, modifiers: .command)
+                .disabled(!feedback.canSubmit)
+        }
+    }
+
+    @ViewBuilder
+    private var feedbackSent: some View {
+        header(title: "Thank you!", message: "Your feedback was sent.", badge: Self.successBadge)
+        HStack {
+            Spacer(minLength: 0)
+            Button("Done") { onChoice(dialog.cancelIndex) }
+                .buttonStyle(OctDialogButtonStyle(role: .primary))
+                .keyboardShortcut(.defaultAction)
+        }
+    }
+
+    private func header(title: String, message: String, badge: Badge?) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            icon(badge: badge)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(.system(size: 13, weight: .semibold))
+                    .accessibilityAddTraits(.isHeader)
+                if !message.isEmpty {
+                    Text(message)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+        }
+    }
+
     private var shape: RoundedRectangle {
         RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
     }
 
-    private var icon: some View {
+    private func icon(badge: Badge?) -> some View {
         // A dark tile in both appearances: the logo has a white center.
         RoundedRectangle(cornerRadius: 9, style: .continuous)
             .fill(Color(red: 0.08, green: 0.11, blue: 0.17))
@@ -125,10 +207,13 @@ struct OctDialogView: View {
             .accessibilityHidden(true)
     }
 
-    private var badge: (symbol: String, color: Color)? {
+    private typealias Badge = (symbol: String, color: Color)
+    private static let successBadge: Badge = ("checkmark.circle.fill", .green)
+
+    private var badge: Badge? {
         switch dialog.kind {
         case .info: nil
-        case .success: ("checkmark.circle.fill", .green)
+        case .success: Self.successBadge
         case .warning: ("exclamationmark.circle.fill", .orange)
         }
     }
@@ -145,7 +230,11 @@ struct OctDialogView: View {
         // As tall as the text, up to the limit.
         .frame(maxHeight: Self.maxDetailsHeight)
         .fixedSize(horizontal: false, vertical: true)
-        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(detailsBackground)
+    }
+
+    private var detailsBackground: some View {
+        RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.06))
     }
 
     private func button(_ index: Int, fillsWidth: Bool) -> some View {
@@ -156,9 +245,16 @@ struct OctDialogView: View {
     }
 
     /// Takes Esc for the cancel button. Separate, because a button has room
-    /// for one shortcut and a lone button already uses Return.
+    /// for one shortcut and a lone button already uses Return. While feedback
+    /// is being written, Esc only goes back.
     private var escapeButton: some View {
-        Button("") { onChoice(dialog.cancelIndex) }
+        Button("") {
+            if isWritingFeedback, !feedback.wasSent {
+                isWritingFeedback = false
+            } else {
+                onChoice(dialog.cancelIndex)
+            }
+        }
             .keyboardShortcut(.cancelAction)
             .buttonStyle(.plain)
             .opacity(0)
@@ -170,7 +266,8 @@ struct OctDialogView: View {
 /// without focus, which is how the floating panel usually appears.
 private struct OctDialogButtonStyle: ButtonStyle {
     let role: OctDialog.Button.Role
-    let fillsWidth: Bool
+    var fillsWidth = false
+    @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
@@ -182,6 +279,7 @@ private struct OctDialogButtonStyle: ButtonStyle {
             .frame(height: 28)
             .background(fill, in: shape)
             .overlay(shape.fill(Color.black.opacity(configuration.isPressed ? 0.15 : 0)))
+            .opacity(isEnabled ? 1 : 0.5)
             .contentShape(shape)
     }
 
@@ -210,6 +308,9 @@ extension View {
                             .contentShape(Rectangle())
                             .onTapGesture {}
                         OctDialogView(dialog: dialog, onChoice: onChoice)
+                            // A new dialog must not open on the feedback
+                            // form of the previous one.
+                            .id(dialog)
                             // On a plain shape: a shadow on the dialog itself
                             // would also fall behind its text and buttons.
                             .background(

@@ -88,7 +88,7 @@ final class ReleaseUpdateInstaller: ObservableObject {
             )
             offersRestart = true
         } catch {
-            result = .failure(title: "oct update failed", details: error.localizedDescription)
+            result = .failure(title: "oct couldn't be updated", details: error.localizedDescription)
         }
         isUpdating = false
         let choice = await presentDialog(result, false)
@@ -101,8 +101,8 @@ final class ReleaseUpdateInstaller: ObservableObject {
         } catch {
             _ = await presentDialog(
                 .failure(
-                    title: "Restart failed",
-                    message: "Quit and reopen the menu bar app to use the updated helper.",
+                    title: "oct was updated but couldn't restart",
+                    message: "Quit oct and open it again to use the new version.",
                     details: error.localizedDescription
                 ),
                 true

@@ -135,7 +135,7 @@ struct AgentUpdateFailureReport: Equatable {
     var failures: [Failure]
 
     var title: String {
-        failures.count == 1 ? "1 provider failed to update" : "\(failures.count) providers failed to update"
+        failures.count == 1 ? "1 provider couldn't be updated" : "\(failures.count) providers couldn't be updated"
     }
 
     var message: String {

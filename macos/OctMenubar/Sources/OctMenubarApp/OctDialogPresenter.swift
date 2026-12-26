@@ -39,10 +39,18 @@ final class OctDialogPresenter {
     }
 
     private func show(_ dialog: OctDialog, activating: Bool) {
-        let content = FirstClickHostingView(rootView: OctDialogView(dialog: dialog) { [weak self] choice in
+        let root = OctDialogView(dialog: dialog) { [weak self] choice in
             self?.finish(choice)
-        })
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        // The feedback form has another height than the message.
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { [weak self] height in
+            self?.resize(to: height)
+        }
+        let content = FirstClickHostingView(rootView: AnyView(root))
         let size = content.fittingSize
+        // From here on resize(to:) sets the size, keeping the top edge.
+        content.sizingOptions = []
         let panel = KeyablePanel(
             contentRect: NSRect(origin: .zero, size: size),
             styleMask: [.borderless, .nonactivatingPanel],
@@ -83,6 +91,15 @@ final class OctDialogPresenter {
         }
     }
 
+    private func resize(to height: CGFloat) {
+        guard let panel, height > 0, panel.frame.height != height else { return }
+        var frame = panel.frame
+        frame.origin.y = frame.maxY - height
+        frame.size.height = height
+        panel.setFrame(frame, display: true)
+        panel.invalidateShadow()
+    }
+
     /// The top trailing corner, where macOS shows its own notifications.
     static func origin(for size: NSSize, in visibleFrame: NSRect) -> NSPoint {
         NSPoint(
@@ -98,6 +115,6 @@ private final class KeyablePanel: NSPanel {
 }
 
 /// Lets the first click on an unfocused panel press a button right away.
-private final class FirstClickHostingView: NSHostingView<OctDialogView> {
+private final class FirstClickHostingView: NSHostingView<AnyView> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }

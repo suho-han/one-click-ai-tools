@@ -8,6 +8,8 @@ final class FeedbackStore: ObservableObject {
     }
     @Published private(set) var isSubmitting = false
     @Published private(set) var status: SettingsFeedback?
+    /// The last submission arrived and nothing was typed since.
+    var wasSent: Bool { status?.kind == .success }
     private let service: FeedbackService
 
     init(service: FeedbackService) { self.service = service }

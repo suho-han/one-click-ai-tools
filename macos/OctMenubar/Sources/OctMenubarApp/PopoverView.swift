@@ -44,19 +44,29 @@ struct PopoverView: View {
     private var dialog: (content: OctDialog, onChoice: (Int) -> Void)? {
         if let error = viewModel.restartError {
             return (
-                .failure(title: "Could not restart", message: "oct is still running.", details: error),
+                .failure(
+                    title: "oct couldn't restart",
+                    message: "It is still running as before. \(FailureAdvice.text(for: error))",
+                    details: error
+                ),
                 { _ in viewModel.restartError = nil }
             )
         }
         if let error = viewModel.reconnectError {
             return (
-                .failure(title: "Could not open Terminal", details: error),
+                .failure(title: "Terminal couldn't be opened", details: error),
                 { _ in viewModel.reconnectError = nil }
             )
         }
         if let error = viewModel.resetCreditError {
             return (
-                .failure(title: "Reset failed", details: error),
+                .failure(
+                    title: "The reset couldn't be confirmed",
+                    // Never "try again" here: after a timeout the credit may
+                    // already be gone, and a retry would spend another one.
+                    message: "The credit may still have been used. Check the number of credits on the card before you try again.",
+                    details: error
+                ),
                 { _ in viewModel.resetCreditError = nil }
             )
         }
