@@ -210,7 +210,13 @@ extension View {
                             .contentShape(Rectangle())
                             .onTapGesture {}
                         OctDialogView(dialog: dialog, onChoice: onChoice)
-                            .shadow(color: .black.opacity(0.25), radius: 16, y: 6)
+                            // On a plain shape: a shadow on the dialog itself
+                            // would also fall behind its text and buttons.
+                            .background(
+                                RoundedRectangle(cornerRadius: OctDialogView.cornerRadius, style: .continuous)
+                                    .fill(Color(nsColor: .windowBackgroundColor))
+                                    .shadow(color: .black.opacity(0.25), radius: 16, y: 6)
+                            )
                     }
                 }
             }
