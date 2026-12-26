@@ -160,6 +160,34 @@ final class ConfigurationStoreTests: XCTestCase {
         XCTAssertFalse(store.hasUnsavedChanges)
     }
 
+    func testSaveKeepsChangesMadeSinceTheWindowLoaded() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("oct-save-\(UUID())")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cli = directory.appendingPathComponent("oct")
+        let answer = directory.appendingPathComponent("answer.json")
+        let payloadFile = directory.appendingPathComponent("payload.json")
+        func configure(titleMode: String, codex: Bool) throws {
+            try #"{"config_file":"\#(directory.path)/none","menubar_title_mode":"\#(titleMode)","session_refresh_enabled":false,"session_refresh_interval":"daily","session_refresh_hour":9,"tools":[{"name":"Codex","binary_name":"codex","enabled":\#(codex)},{"name":"Kimi","binary_name":"kimi","enabled":true}]}"#
+                .write(to: answer, atomically: true, encoding: .utf8)
+        }
+        try "#!/bin/sh\nif [ \"$2\" = update ]; then printf '%s' \"$4\" > '\(payloadFile.path)'; else cat '\(answer.path)'; fi\n"
+            .write(to: cli, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: cli.path)
+        let store = ConfigurationStore(service: OctCLIService(executableURL: cli, processTimeout: 5))
+
+        try configure(titleMode: "oct", codex: true)
+        await store.loadDraft()
+        store.draft?.telemetryEnabled = false
+        try configure(titleMode: "compact", codex: false)
+        await store.saveDraft()
+
+        let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: payloadFile)) as? [String: Any])
+        XCTAssertEqual(payload["telemetry_enabled"] as? Bool, false)
+        XCTAssertEqual(payload["menubar_title_mode"] as? String, "compact")
+        XCTAssertEqual(payload["enabled_tools"] as? [String], ["kimi"])
+    }
+
     func testReloadSkipsSubprocessWhenConfigFileUnchanged() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("oct-config-stamp-\(UUID())")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

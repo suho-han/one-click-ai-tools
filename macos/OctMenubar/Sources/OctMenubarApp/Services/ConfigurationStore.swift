@@ -208,10 +208,19 @@ final class ConfigurationStore: ObservableObject {
         // Re-entrancy guard: the Save button is disabled while saving, but
         // the flag must also cover the window before the first render.
         guard !isSaving else { return }
-        guard let pendingDraft = draft else { return }
-        let loaded = snapshot.map(ConfigurationDraft.init(snapshot:))
+        guard draft != nil else { return }
         isSaving = true
         defer { isSaving = false }
+        // The payload carries every field, so put the edits on top of the
+        // current configuration first. Otherwise the save would undo what the
+        // CLI changed since this window loaded. If the read fails, the save
+        // itself reports the problem.
+        loadGeneration += 1
+        if let current = try? await service.fetchConfigurationSnapshot() {
+            adopt(current)
+        }
+        guard let pendingDraft = draft else { return }
+        let loaded = snapshot.map(ConfigurationDraft.init(snapshot:))
         do {
             try await service.saveConfiguration(pendingDraft.updatePayload(editedSince: loaded))
         } catch {
