@@ -256,7 +256,7 @@ final class ReleaseUpdateInstallerTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: attempts, encoding: .utf8), "attempt\n")
     }
 
-    // MARK: performUpdate flow (dialog swapped out — a modal would block tests)
+    // MARK: performUpdate flow (dialog swapped out: nobody answers it in tests)
 
     func testPerformUpdatePresentsFailureAndClearsIsUpdating() async throws {
         let executable = try makeUpdateScript("""
@@ -269,19 +269,19 @@ final class ReleaseUpdateInstallerTests: XCTestCase {
         var titles: [String] = []
         var buttonTitles: [String] = []
         var restarts = 0
-        installer.presentResult = { alert in
-            titles.append(alert.messageText)
-            buttonTitles = alert.buttons.map(\.title)
-            // The lone OK button reports first-button too; a failure must
+        installer.presentDialog = { dialog, _ in
+            titles.append(dialog.title)
+            buttonTitles = dialog.buttons.map(\.title)
+            // The lone button is index 0 too; a failure must
             // never turn that into a restart.
-            return .alertFirstButtonReturn
+            return 0
         }
         installer.restartHelper = { restarts += 1 }
 
         await installer.performUpdate()
 
         XCTAssertFalse(installer.isUpdating, "a finished update must release the busy flag")
-        XCTAssertEqual(titles, ["oct update failed"])
+        XCTAssertEqual(titles, ["oct couldn't be updated"])
         XCTAssertFalse(buttonTitles.contains("Restart"), "nothing new to restart into after a failed update")
         XCTAssertEqual(restarts, 0)
     }
@@ -297,10 +297,10 @@ final class ReleaseUpdateInstallerTests: XCTestCase {
         var titles: [String] = []
         var buttonTitles: [String] = []
         var restarts = 0
-        installer.presentResult = { alert in
-            titles.append(alert.messageText)
-            buttonTitles = alert.buttons.map(\.title)
-            return .alertSecondButtonReturn
+        installer.presentDialog = { dialog, _ in
+            titles.append(dialog.title)
+            buttonTitles = dialog.buttons.map(\.title)
+            return 1
         }
         installer.restartHelper = { restarts += 1 }
 
@@ -322,9 +322,9 @@ final class ReleaseUpdateInstallerTests: XCTestCase {
         let installer = ReleaseUpdateInstaller(service: OctCLIService(executableURL: executable))
         var titles: [String] = []
         var restarts = 0
-        installer.presentResult = { alert in
-            titles.append(alert.messageText)
-            return .alertFirstButtonReturn
+        installer.presentDialog = { dialog, _ in
+            titles.append(dialog.title)
+            return 0
         }
         installer.restartHelper = { restarts += 1 }
 
@@ -343,10 +343,10 @@ final class ReleaseUpdateInstallerTests: XCTestCase {
         let installer = ReleaseUpdateInstaller(service: OctCLIService(executableURL: executable))
         var titles: [String] = []
         var details: [String] = []
-        installer.presentResult = { alert in
-            titles.append(alert.messageText)
-            details.append(alert.informativeText)
-            return .alertFirstButtonReturn
+        installer.presentDialog = { dialog, _ in
+            titles.append(dialog.title)
+            details.append(dialog.details)
+            return 0
         }
         installer.restartHelper = {
             throw OctCLIServiceError.launchFailed(
@@ -357,9 +357,35 @@ final class ReleaseUpdateInstallerTests: XCTestCase {
 
         await installer.performUpdate()
 
-        XCTAssertEqual(titles, ["oct update finished", "Restart failed"])
+        XCTAssertEqual(titles, ["oct update finished", "oct was updated but couldn't restart"])
         XCTAssertTrue(details[1].contains("/bin/zsh"), "the spawn error must reach the user: \(details[1])")
         XCTAssertFalse(installer.isUpdating)
     }
-}
 
+    func testUpdateRunsOnlyAfterConfirmation() async throws {
+        let executable = try makeUpdateScript("""
+        #!/bin/sh
+        echo "oct updated to v0.1.8"
+        """)
+        defer { try? FileManager.default.removeItem(at: executable.deletingLastPathComponent()) }
+        let installer = ReleaseUpdateInstaller(service: OctCLIService(executableURL: executable))
+        var shown: [String] = []
+        var focus: [Bool] = []
+        var answer = 1
+        installer.presentDialog = { dialog, activating in
+            shown.append(dialog.title)
+            focus.append(activating)
+            return shown.count > 2 ? 1 : answer
+        }
+        installer.restartHelper = { XCTFail("Later must not restart") }
+
+        await installer.confirmAndUpdate(to: ReleaseUpdate(tag: "v0.1.8"))
+        XCTAssertEqual(shown, ["Update oct to v0.1.8?"])
+
+        answer = 0
+        await installer.confirmAndUpdate(to: ReleaseUpdate(tag: "v0.1.8"))
+        XCTAssertEqual(shown.dropFirst(), ["Update oct to v0.1.8?", "oct update finished"])
+        XCTAssertEqual(focus, [true, true, false], "an outcome must not take the keyboard from another app")
+        XCTAssertFalse(installer.isUpdating)
+    }
+}

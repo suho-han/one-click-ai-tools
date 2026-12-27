@@ -5,6 +5,8 @@ struct SettingsConfigurationTab: View {
     let usageViewModel: UsageViewModel
     @AppStorage(MenubarPreferences.useProviderAccentColorsKey) private var useProviderAccentColors = true
     @Binding var configDraft: ConfigurationDraft?
+    /// Set to ask whether these missing providers should be installed.
+    @Binding var installPromptTools: [ConfigTool]?
 
     let isLoading: Bool
     @ObservedObject var releaseMonitor: ReleaseUpdateMonitor
@@ -25,9 +27,6 @@ struct SettingsConfigurationTab: View {
     /// Latest-version knowledge per provider (agent-update --check), keyed by
     /// binaryName; decides which rows show the update button.
     let versionChecks: [String: ToolVersionCheckState]
-    /// Why the last background run's providers failed, presented as an alert.
-    /// Nil when there was nothing to explain or the alert was dismissed.
-    let failureReport: AgentUpdateFailureReport?
     let onDraftChange: () -> Void
     let onLoad: () -> Void
     /// Runs the background agent update; the flag is the user's answer to
@@ -44,8 +43,6 @@ struct SettingsConfigurationTab: View {
     /// Why an enabled schedule looks broken; nil when fine.
     let sessionRefreshProblem: String?
     let agentUpdateProblem: String?
-    /// The failure alert was dismissed.
-    let onDismissFailureReport: () -> Void
     /// Launch-at-login registration for this track's menubar daemon. Nil
     /// means unknown (not loaded yet, or the installed oct is too old to
     /// report it) — the toggle renders disabled.
@@ -71,18 +68,6 @@ struct SettingsConfigurationTab: View {
             }
         }
         .id(selectedTab)
-        .alert(
-            failureReport?.title ?? "",
-            isPresented: Binding(
-                get: { failureReport != nil },
-                set: { if !$0 { onDismissFailureReport() } }
-            ),
-            presenting: failureReport
-        ) { _ in
-            Button("Dismiss", role: .cancel) {}
-        } message: { report in
-            Text(report.message)
-        }
     }
 
     @ViewBuilder
@@ -104,6 +89,7 @@ struct SettingsConfigurationTab: View {
                 VStack(alignment: .leading, spacing: 12) {
                     SettingsProvidersSection(
                         configDraft: $configDraft,
+                        installPromptTools: $installPromptTools,
                         usageViewModel: usageViewModel,
                         onDraftChange: onDraftChange,
                         toolUpdateStates: toolUpdateStates,

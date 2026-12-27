@@ -22,3 +22,5 @@ oct feedback --to file                               # create the zip only, do n
 `oct-run.log` records only the command name, exit code, duration, and error message of each oct run, locally (arguments and output excluded, up to about 2MB), and it is not sent anywhere automatically. Successful runs periodically invoked by the menubar and status bar are not recorded. It can be turned off with `OCT_RUN_LOG=0`.
 
 Menubar **Settings → About → Project → Feedback** sends your text and the receipt time only when you click **Send feedback**. Submissions are not linked to installation IDs or accounts and are retained for 90 days. Feedback is separate from usage analytics opt-out; failed submissions are not retried automatically. Do not include passwords, API keys, or personal information.
+
+The **Send feedback…** button on a menubar error goes to the same server. It opens a draft with the error and the oct and macOS versions, and nothing is sent until you click **Send**. The draft masks home paths, user names, email addresses, API keys, and tokens, but something may slip through, so check it before you send it.

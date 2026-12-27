@@ -2,6 +2,8 @@ import SwiftUI
 
 struct SettingsView: View {
     @State private var selectedTab: SettingsTab = .providers
+    /// Missing providers that wait for an answer before the update runs.
+    @State private var installPromptTools: [ConfigTool]?
     @ObservedObject var configurationStore: ConfigurationStore
     /// Only passed down; the Display tab observes it.
     let usageViewModel: UsageViewModel
@@ -27,6 +29,7 @@ struct SettingsView: View {
                 }
             }
         }
+        .octDialog(dialog?.content) { dialog?.onChoice($0) }
         .onAppear {
             // Reload-on-open policy: picks up external (CLI) config changes.
             // The draft itself lives in the shared store, so closing and
@@ -44,7 +47,37 @@ struct SettingsView: View {
             // last run for this viewing session: closing the window clears
             // them so the next open starts from plain version strings.
             configurationStore.settingsWindowDidClose()
+            installPromptTools = nil
         }
+    }
+
+    /// The dialog over the window and what its buttons do.
+    private var dialog: (content: OctDialog, onChoice: (Int) -> Void)? {
+        if let report = configurationStore.failureReport {
+            return (
+                .failure(title: report.title, details: report.message),
+                { _ in configurationStore.dismissFailureReport() }
+            )
+        }
+        if let tools = installPromptTools {
+            return (
+                OctDialog(
+                    title: "Install missing providers?",
+                    message: "These providers are not installed: \(tools.map(\.name).joined(separator: ", ")). Install them with their default method, then update?",
+                    buttons: [
+                        .init(title: "Install and update", role: .primary),
+                        .init(title: "Update installed only", role: .secondary),
+                        .init(title: "Cancel", role: .cancel),
+                    ]
+                ),
+                { choice in
+                    installPromptTools = nil
+                    guard choice < 2 else { return }
+                    Task { await configurationStore.runAgentUpdateNow(installMissing: choice == 0) }
+                }
+            )
+        }
+        return nil
     }
 
     private var settingsHeader: some View {
@@ -65,6 +98,7 @@ struct SettingsView: View {
                 selectedTab: selectedTab,
                 usageViewModel: usageViewModel,
                 configDraft: $configurationStore.draft,
+                installPromptTools: $installPromptTools,
                 isLoading: configurationStore.isLoading,
                 releaseMonitor: .shared,
                 feedbackStore: feedbackStore,
@@ -73,7 +107,6 @@ struct SettingsView: View {
                 singleUpdateBinaries: configurationStore.singleUpdateBinaries,
                 agentUpdateProgress: configurationStore.agentUpdateProgress,
                 versionChecks: configurationStore.versionChecks,
-                failureReport: configurationStore.failureReport,
                 onDraftChange: markConfigurationChanged,
                 onLoad: { Task { await configurationStore.loadDraft() } },
                 onRunAgentUpdate: { installMissing in
@@ -88,9 +121,6 @@ struct SettingsView: View {
                 savedAccounts: configurationStore.snapshot?.accounts ?? [],
                 sessionRefreshProblem: configurationStore.snapshot?.sessionRefreshProblem,
                 agentUpdateProblem: configurationStore.snapshot?.agentUpdateProblem,
-                onDismissFailureReport: {
-                    configurationStore.dismissFailureReport()
-                },
                 menubarDaemonState: configurationStore.menubarDaemonState,
                 onMenubarDaemonToggle: { enabled in
                     Task { await configurationStore.setMenubarDaemonEnabled(enabled) }

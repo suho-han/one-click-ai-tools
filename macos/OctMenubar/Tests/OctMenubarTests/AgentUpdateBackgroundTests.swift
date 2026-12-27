@@ -315,7 +315,7 @@ final class AgentUpdateBackgroundTests: XCTestCase {
             store.failureReport,
             AgentUpdateFailureReport(failures: [.init(providerName: "Claude Code", error: "brew upgrade died")])
         )
-        XCTAssertEqual(store.failureReport?.title, "1 provider failed to update")
+        XCTAssertEqual(store.failureReport?.title, "1 provider couldn't be updated")
         XCTAssertEqual(store.failureReport?.message, "Claude Code: brew upgrade died")
 
         store.dismissFailureReport()
@@ -372,7 +372,7 @@ final class AgentUpdateBackgroundTests: XCTestCase {
         await store.runAgentUpdateNow(installMissing: false)
 
         XCTAssertEqual(store.failureReport?.failures.map(\.providerName), ["Claude Code", "OpenAI Codex"])
-        XCTAssertEqual(store.failureReport?.title, "2 providers failed to update")
+        XCTAssertEqual(store.failureReport?.title, "2 providers couldn't be updated")
         XCTAssertEqual(store.failureReport?.failures.last?.error, "exit status 1\nnpm error 404 not found")
         XCTAssertTrue(store.failureReport?.message.contains("\n\n") == true, "entries are separated by blank lines")
     }

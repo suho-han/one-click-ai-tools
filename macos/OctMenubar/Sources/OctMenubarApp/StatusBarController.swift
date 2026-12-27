@@ -214,5 +214,7 @@ final class StatusBarController: NSObject, NSApplicationDelegate, NSPopoverDeleg
 
     func popoverDidClose(_ notification: Notification) {
         viewModel.setPopoverVisible(false)
+        // A question about spending a credit must not wait for the next open.
+        viewModel.cancelResetCredit()
     }
 }

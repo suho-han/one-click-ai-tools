@@ -88,6 +88,16 @@ All spacing derives from a base of 4px.
 - **Accessibility**: text remains real SwiftUI content, not image-rendered. The monthly window reads "Month", never "1m".
 - **Motion**: none.
 
+### Dialog
+- **Structure**: oct logo on a dark tile with a status badge, title, message, optional scrolling details box (command output or an error), and buttons at the trailing edge.
+- **Variants**: info, success (green check), warning (orange mark). `NSAlert` and SwiftUI `.alert` are not used.
+- **Placement**: centered over the popover or the Settings window that caused it, with the content dimmed. An oct update has no window of its own, so its dialogs float below the menu bar at the top trailing corner.
+- **Failures**: the title says what did not work, the message says what to do next, and the raw error goes in the details box. "Send feedback…" at the leading edge replaces the content with an editable, redacted report; nothing is sent before the user presses Send.
+- **Spacing**: 380px wide, `space-4` padding, `space-3` rhythm, 16px continuous corner radius; details scroll beyond 140px.
+- **States**: Return presses the primary button and Esc cancels. Return never presses a destructive button. Buttons are drawn by hand so the primary one keeps its color without focus. A floating dialog the user did not just ask for does not take keyboard focus.
+- **Accessibility**: SwiftUI buttons and selectable details; a floating dialog without focus is announced by VoiceOver.
+- **Motion**: none.
+
 ## 6. Motion & Interaction
 
 ### Timing

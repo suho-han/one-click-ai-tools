@@ -6,6 +6,9 @@ import SwiftUI
 /// SettingsConfigurationTab; state lives in the shared draft.
 struct SettingsProvidersSection: View {
     @Binding var configDraft: ConfigurationDraft?
+    /// Set to ask whether these missing providers should be installed; the
+    /// settings window shows the dialog.
+    @Binding var installPromptTools: [ConfigTool]?
     @ObservedObject var usageViewModel: UsageViewModel
     let onDraftChange: () -> Void
     let toolUpdateStates: [String: ToolUpdateState]
@@ -17,7 +20,6 @@ struct SettingsProvidersSection: View {
     let onRunAgentUpdate: (Bool) -> Void
     let onUpdateProvider: (String) -> Void
 
-    @State private var installPromptTools: [ConfigTool]?
     @AppStorage(MenubarPreferences.useProviderAccentColorsKey) private var usesColor = true
     @Environment(\.colorScheme) private var colorScheme
 
@@ -385,28 +387,6 @@ struct SettingsProvidersSection: View {
                 Text("Updates every enabled provider in the background.")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
-            }
-            .alert(
-                "Install missing providers?",
-                isPresented: Binding(
-                    get: { installPromptTools != nil },
-                    set: { if !$0 { installPromptTools = nil } }
-                ),
-                presenting: installPromptTools
-            ) { tools in
-                Button("Install and Update") {
-                    onRunAgentUpdate(true)
-                    installPromptTools = nil
-                }
-                Button("Update Installed Only") {
-                    onRunAgentUpdate(false)
-                    installPromptTools = nil
-                }
-                Button("Cancel", role: .cancel) {
-                    installPromptTools = nil
-                }
-            } message: { tools in
-                Text("These providers are not installed: \(tools.map(\.name).joined(separator: ", ")). Install them with their default method, then update?")
             }
 
             Picker("Update schedule", selection: agentUpdateScheduleBinding) {

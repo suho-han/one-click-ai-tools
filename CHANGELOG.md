@@ -19,6 +19,8 @@ All notable changes to this project will be documented in this file. See [standa
 
 ### Features
 
+* **menubar:** update, restart, reset-credit and install questions use oct's own dialog instead of the macOS alert. The result of an oct update appears below the menu bar without taking keyboard focus.
+* **menubar:** a failure says in plain words what to do next, and **Send feedback…** sends an editable report with paths, e-mail addresses, keys and tokens masked.
 * **menubar:** a card that needs attention says why and what to do next. When a fetch fails, the last measured usage stays for up to six hours, dimmed and with its time, and reset countdowns run while the popover is open.
 * **menubar:** the popover fits its content, and Refresh, Settings, Restart and Quit stay visible, also while loading.
 * **menubar:** Settings and `oct config list --json` report a schedule that is on but broken.
