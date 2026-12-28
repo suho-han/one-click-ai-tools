@@ -1,363 +1,117 @@
-<!doctype html>
-<html lang="ko">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>oct — 모든 AI 코딩 한도를 메뉴바에서</title>
-  <meta name="description" content="Claude Code, Codex 등 AI 코딩 CLI의 남은 쿼터와 리셋 시간을 Mac 메뉴바에서 확인하고, 전부 한 번에 업데이트하세요. 메뉴바 앱은 macOS 전용.">
-  <meta name="theme-color" content="#07090d">
-  <meta property="og:type" content="website">
-  <meta property="og:locale" content="ko_KR">
-  <meta property="og:title" content="oct — 모든 AI 코딩 한도를 메뉴바에서">
-  <meta property="og:description" content="남은 쿼터, 리셋 시간, 업데이트까지 한곳에서.">
-  <link rel="canonical" href="https://suho-han.github.io/one-click-ai-tools/">
-  <meta property="og:url" content="https://suho-han.github.io/one-click-ai-tools/">
-  <meta property="og:image" content="https://suho-han.github.io/one-click-ai-tools/assets/og.png">
-  <meta name="twitter:card" content="summary_large_image">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg%20width%3D%22128%22%20height%3D%22128%22%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20128%20128%22%3E%3Crect%20width%3D%22128%22%20height%3D%22128%22%20rx%3D%2228%22%20fill%3D%22%230b0f1a%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M114.8%2085.0%20L85.0%20114.8%20L43.0%20114.8%20L13.2%2085.0%20L13.2%2043.0%20L43.0%2013.2%20L85.0%2013.2%20L114.8%2043.0%20Z%22%20fill%3D%22none%22%20stroke%3D%22%2338e1c6%22%20stroke-width%3D%225%22%20stroke-linejoin%3D%22round%22%2F%3E%0A%20%20%20%20%3Cpath%20d%3D%22M%2041.7%2039.7%20A%2033%2033%200%200%201%2062.6%2031.0%22%20fill%3D%22none%22%20stroke%3D%22%2338e1c6%22%20stroke-width%3D%2216%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M%2031.0%2062.6%20A%2033%2033%200%200%201%2039.7%2041.7%22%20fill%3D%22none%22%20stroke%3D%22%2338e1c6%22%20stroke-width%3D%2216%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M%2039.7%2086.3%20A%2033%2033%200%200%201%2031.0%2065.4%22%20fill%3D%22none%22%20stroke%3D%22%2338e1c6%22%20stroke-width%3D%2216%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M%2062.6%2097.0%20A%2033%2033%200%200%201%2041.7%2088.3%22%20fill%3D%22none%22%20stroke%3D%22%2338e1c6%22%20stroke-width%3D%2216%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M%2086.3%2088.3%20A%2033%2033%200%200%201%2065.4%2097.0%22%20fill%3D%22none%22%20stroke%3D%22%2338e1c6%22%20stroke-width%3D%2216%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M%2097.0%2065.4%20A%2033%2033%200%200%201%2088.3%2086.3%22%20fill%3D%22none%22%20stroke%3D%22%2346536a%22%20stroke-width%3D%2216%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M%2088.3%2041.7%20A%2033%2033%200%200%201%2097.0%2062.6%22%20fill%3D%22none%22%20stroke%3D%22%2346536a%22%20stroke-width%3D%2216%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M%2065.4%2031.0%20A%2033%2033%200%200%201%2086.3%2039.7%22%20fill%3D%22none%22%20stroke%3D%22%2346536a%22%20stroke-width%3D%2216%22%2F%3E%0A%20%20%3Cpolygon%20points%3D%2264.0%2C47.0%2067.3%2C60.7%2081.0%2C64.0%2067.3%2C67.3%2064.0%2C81.0%2060.7%2C67.3%2047.0%2C64.0%2060.7%2C60.7%22%20fill%3D%22%23ffffff%22%2F%3E%0A%3C%2Fsvg%3E%0A">
-  <style>
-    :root{
-      --bg:#07090d; --panel:#0e1219; --panel2:#121824; --line:rgba(255,255,255,.09);
-      --text:#f4f6fb; --muted:#98a2b3; --mint:#38e1c6; --blue:#4da3ff; --orange:#ff9f43; --violet:#9b7bff;
-      --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
-      --sans:-apple-system,BlinkMacSystemFont,"SF Pro","Helvetica Neue","Segoe UI",Roboto,system-ui,sans-serif;
-    }
-    *{box-sizing:border-box} html{scroll-behavior:smooth}
-    body{margin:0;background:var(--bg);color:var(--text);font-family:var(--sans);-webkit-font-smoothing:antialiased;overflow-x:hidden}
-    body::before{content:"";position:fixed;inset:0;pointer-events:none;background:
-      radial-gradient(720px 420px at 50% -80px,rgba(56,225,198,.16),transparent 65%),
-      radial-gradient(560px 380px at 88% 18%,rgba(77,163,255,.10),transparent 65%),
-      linear-gradient(rgba(255,255,255,.025) 1px,transparent 1px),
-      linear-gradient(90deg,rgba(255,255,255,.025) 1px,transparent 1px);
-      background-size:auto,auto,56px 56px,56px 56px;mask-image:linear-gradient(to bottom,black 0,black 72%,transparent 100%)}
-    a{color:inherit;text-decoration:none} :focus-visible{outline:2px solid var(--mint);outline-offset:3px;border-radius:6px}
-    .wrap{width:min(1120px,100% - 40px);margin-inline:auto;position:relative}
-    nav{height:64px;display:flex;align-items:center;justify-content:space-between}
-    .logo{display:flex;align-items:center;gap:10px;font-weight:800;letter-spacing:-.03em;font-size:22px}
-    .mark{width:34px;height:34px;border-radius:9px;background:#0b0f1a;display:block}
-    .navlinks{display:flex;gap:22px;color:var(--muted);font-size:14px;font-weight:600}
-    .navlinks a:hover,.navlinks a[aria-current]{color:var(--text)}
-    header{text-align:center;padding:72px 0 44px}
-    .eyebrow{font-family:var(--mono);font-size:12px;letter-spacing:.18em;color:var(--mint);text-transform:uppercase}
-    h1{font-size:clamp(44px,7.2vw,84px);line-height:1.04;letter-spacing:-.045em;margin:20px auto 22px;max-width:900px;text-wrap:balance;word-break:keep-all}
-    h1 em{font-style:normal;color:var(--mint)}
-    .sub{color:var(--muted);font-size:clamp(17px,2.2vw,21px);line-height:1.55;margin:0 auto;max-width:680px;word-break:keep-all}
-    .install{display:flex;gap:8px;justify-content:center;margin:36px auto 14px;max-width:560px}
-    .install code{flex:1;min-width:0;overflow-x:auto;white-space:nowrap;text-align:left;background:rgba(255,255,255,.055);border:1px solid var(--line);border-radius:14px;padding:15px 18px;font-family:var(--mono);font-size:14px}
-    .install code::before{content:"$ ";color:var(--mint)}
-    button{border:0;border-radius:14px;padding:0 22px;min-height:50px;background:var(--mint);color:#04110e;font:inherit;font-weight:800;cursor:pointer;transition:transform .12s ease,filter .2s ease}
-    button:hover{filter:brightness(1.07)} button:active{transform:scale(.98)}
-    .meta{color:#6f7a8d;font-size:13px;font-family:var(--mono)}
-    .providers{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;max-width:820px;margin:42px auto 0;padding:0;list-style:none}
-    .providers li{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);background:rgba(255,255,255,.035);border-radius:999px;padding:6px 14px 6px 7px;color:#c7cedb;font-size:13px;font-weight:650}
-    .providers img{width:20px;height:20px;border-radius:6px;display:block}
-    .shot{max-width:820px;margin:54px auto 0;position:relative;text-align:left}
-    .shot::before{content:"";position:absolute;inset:12% 4% -4%;background:radial-gradient(closest-side,rgba(56,225,198,.22),transparent);filter:blur(38px);z-index:-1}
-    .menubar{height:34px;border:1px solid var(--line);border-radius:12px 12px 0 0;background:rgba(28,32,42,.92);backdrop-filter:blur(16px);display:flex;align-items:center;gap:16px;padding:0 14px;font-size:12.5px;color:#d5dbe6;overflow:hidden;white-space:nowrap}
-    .menubar .apple{font-size:15px}
-    .menubar .app{font-weight:750}
-    .menubar .menu{color:#aeb8c8}
-    .menubar .status{margin-left:auto;display:flex;align-items:center;gap:14px;font-family:var(--mono);font-size:11.5px}
-    .menubar .octitem{display:inline-flex;align-items:center;gap:5px;background:rgba(255,255,255,.14);border-radius:6px;padding:3px 8px}
-    .menubar .octitem img{width:20px;height:20px;display:block}
-    .menubar .clocktxt{font-family:var(--sans);color:#d5dbe6}
-    .popover{position:relative;background:#23262c;border:1px solid rgba(255,255,255,.14);border-top:0;border-radius:0 0 20px 20px;padding:26px 28px 22px;box-shadow:0 34px 90px rgba(0,0,0,.55)}
-    .popover::before{content:"";position:absolute;top:-7px;right:118px;width:14px;height:14px;background:#23262c;border-left:1px solid rgba(255,255,255,.14);border-top:1px solid rgba(255,255,255,.14);transform:rotate(45deg)}
-    .pop-head h3{margin:0;font-size:24px;letter-spacing:-.02em}
-    .pop-head h3 span{color:var(--muted);font-size:13px;font-weight:600;margin-left:6px}
-    .pop-head p{margin:6px 0 0;color:var(--muted);font-size:13.5px}
-    .pop-sec{display:flex;justify-content:space-between;align-items:center;border-top:1px solid rgba(255,255,255,.1);margin-top:20px;padding-top:16px;color:#c7cedb;font-weight:650;font-size:15px}
-    .pop-sec span{background:rgba(255,255,255,.08);border-radius:999px;padding:1px 9px;font-size:12px;color:var(--muted)}
-    .pop-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px}
-    .pcard{--pc:#fff;--pbg:rgba(255,255,255,.06);background:#1b1e24;border:1px solid rgba(255,255,255,.07);border-radius:16px;padding:16px}
-    .pcard.claude{--pc:#f08a4b;--pbg:rgba(240,138,75,.15)}
-    .pcard.codex{--pc:#4da3ff;--pbg:rgba(77,163,255,.14)}
-    .pcard.antigravity{--pc:#9b8bff;--pbg:rgba(139,123,255,.15)}
-    .pcard.copilot{--pc:#3ddbb9;--pbg:rgba(61,219,185,.13)}
-    .pcard-head{display:flex;align-items:center;gap:8px;margin-bottom:12px}
-    .pcard-head img{width:20px;height:20px;border-radius:6px}
-    .pcard-head b{color:var(--pc);font-size:15.5px}
-    .pcard-head .plan{color:var(--muted);font-size:12.5px}
-    .ok{margin-left:auto;background:rgba(46,204,113,.16);color:#3ddc84;border-radius:999px;padding:2px 10px;font-size:11px;font-weight:800;letter-spacing:.04em}
-    .prow{display:flex;align-items:center;gap:10px;background:var(--pbg);border-radius:9px;padding:7px 12px;margin-top:7px;font-size:12px;color:#d5dbe6}
-    .prow .lbl{width:86px;flex:none;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-    .prow .track{flex:1;height:5px;border-radius:99px;background:rgba(255,255,255,.16);overflow:hidden}
-    .prow .track i{display:block;height:100%;width:0;border-radius:99px;background:var(--pc);animation:fill 1.3s cubic-bezier(.22,1,.36,1) .2s forwards}
-    .prow .val{font-family:var(--mono);font-size:11.5px;width:46px;text-align:right}
-    .prow .reset{font-family:var(--mono);font-size:11.5px;color:var(--muted);width:52px;text-align:right}
-    .pop-foot{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:18px}
-    .pop-foot div{background:#171a1f;border-radius:12px;padding:13px 16px;color:var(--muted);font-size:13px}
-    .pop-foot b{color:var(--text);font-family:var(--mono);font-size:14px;margin-left:8px}
-    .pop-auto{color:var(--muted);font-size:13px;margin:14px 0 0}
-    @media(max-width:760px){.pop-grid,.pop-foot{grid-template-columns:1fr}.menubar .menu{display:none}.popover{padding:20px 16px}}
-    section{padding:84px 0 0}
-    .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
-    .card{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:20px;padding:26px;min-height:190px}
-    .card .num{font-family:var(--mono);color:var(--mint);font-size:12px;letter-spacing:.14em}
-    .card h2{font-size:25px;letter-spacing:-.03em;margin:22px 0 10px}
-    .card p{color:var(--muted);line-height:1.55;margin:0;word-break:keep-all}
-    .gfx{height:96px;margin-top:20px;display:flex;flex-direction:column;justify-content:center;gap:10px}
-    .qrow{display:flex;align-items:center;gap:10px;font-family:var(--mono);font-size:11px;color:var(--muted)}
-    .qrow img{width:18px;height:18px;border-radius:5px}
-    .qrow .track{flex:1;height:6px;border-radius:99px;background:rgba(255,255,255,.09);overflow:hidden}
-    .qrow .track i{display:block;height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,#e07840,#f5a26b);animation:fill 1.4s cubic-bezier(.22,1,.36,1) forwards}
-    .qrow:nth-child(2) .track i{background:linear-gradient(90deg,var(--blue),#8fc6ff);animation-delay:.15s}
-    .qrow:nth-child(3) .track i{background:linear-gradient(90deg,#7b6cf0,#a99bff);animation-delay:.3s}
-    @keyframes fill{to{width:var(--w)}}
-    .urow{display:flex;align-items:center;gap:9px;font-family:var(--mono);font-size:11px;color:var(--muted)}
-    .urow img{width:18px;height:18px;border-radius:5px}
-    .urow .uname{width:82px;color:#c7cedb;font-weight:650;white-space:nowrap}
-    .urow .track{flex:1;height:6px;border-radius:99px;background:rgba(255,255,255,.09);overflow:hidden}
-    .urow .track i{display:block;height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,#e07840,#f5a26b);animation:fill .9s ease forwards}
-    .urow .status{position:relative;width:14px;height:14px;flex:none}
-    .urow .spin{position:absolute;inset:1px;border:2px solid rgba(255,255,255,.18);border-top-color:var(--blue);border-radius:50%;animation:spin .7s linear infinite,spinout .2s ease forwards}
-    .urow .done{position:absolute;inset:0;color:var(--mint);font-size:13px;line-height:14px;text-align:center;transform:scale(0);animation:pop .4s cubic-bezier(.34,1.56,.64,1) forwards}
-    .urow:nth-child(2) .track i{background:linear-gradient(90deg,var(--blue),#8fc6ff);animation-delay:.95s}
-    .urow:nth-child(3) .track i{background:linear-gradient(90deg,#9aa5b5,#d5dbe6);animation-delay:1.9s}
-    .urow:first-child .spin{animation-delay:0s,.9s}.urow:first-child .done{animation-delay:.95s}
-    .urow:nth-child(2) .spin{animation-delay:0s,1.85s}.urow:nth-child(2) .done{animation-delay:1.9s}
-    .urow:nth-child(3) .spin{animation-delay:0s,2.8s}.urow:nth-child(3) .done{animation-delay:2.85s}
-    @keyframes spinout{to{opacity:0}}
-    @keyframes pop{from{transform:scale(0)}to{transform:scale(1)}}
-    .sched{flex-direction:row;align-items:center;gap:18px}
-    .clock{width:88px;height:96px;flex:none;overflow:visible}
-    .clock .face{fill:rgba(255,255,255,.03);stroke:var(--line)}
-    .clock .tick{stroke:#55617a;stroke-width:2;stroke-linecap:round}
-    .clock .hand{stroke-linecap:round;transform-origin:50% 50%}
-    .clock .hand-h{stroke:var(--text);stroke-width:4;transform-origin:42px 52px;animation:spin 24s linear infinite}
-    .clock .hand-m{stroke:var(--mint);stroke-width:3;transform-origin:42px 52px;animation:spin 4s linear infinite}
-    .clock .pin{fill:var(--mint)}
-    .clock .bell{fill:var(--blue)}
-    .clock .bell-l{transform-origin:24px 26px;animation:ring-l 5s ease-in-out infinite}
-    .clock .bell-r{transform-origin:60px 26px;animation:ring-r 5s ease-in-out infinite}
-    .clock .hammer{stroke:#c7cedb;stroke-width:3;stroke-linecap:round;transform-origin:42px 30px;animation:swing 5s ease-in-out infinite}
-    .clock .hammer-dot{fill:#c7cedb;transform-origin:42px 30px;animation:swing 5s ease-in-out infinite}
-    .clock .leg{stroke:#55617a;stroke-width:4;stroke-linecap:round}
-    @keyframes ring-l{0%,6%,12%,18%{transform:rotate(-38deg)}3%,9%,15%,21%{transform:rotate(-26deg)}24%,100%{transform:rotate(-32deg)}}
-    @keyframes ring-r{0%,6%,12%,18%{transform:rotate(26deg)}3%,9%,15%,21%{transform:rotate(38deg)}24%,100%{transform:rotate(32deg)}}
-    @keyframes swing{0%,6%,12%,18%{transform:rotate(-18deg)}3%,9%,15%,21%{transform:rotate(18deg)}24%,100%{transform:rotate(0deg)}}
-    @keyframes spin{to{transform:rotate(360deg)}}
-    .sched .when{font-family:var(--mono);font-size:12px;color:var(--muted);line-height:1.9}
-    .sched .when b{color:var(--text);font-size:20px}
-    .sched .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--mint);margin-right:7px;animation:pulse 1.6s ease-in-out infinite}
-    @keyframes pulse{0%,100%{opacity:1;box-shadow:0 0 0 0 rgba(56,225,198,.45)}50%{opacity:.55;box-shadow:0 0 0 6px rgba(56,225,198,0)}}
-    .sec-head{text-align:center;margin-bottom:34px}
-    .sec-head h2{font-size:clamp(30px,4.4vw,46px);letter-spacing:-.04em;line-height:1.12;margin:14px 0 14px;text-wrap:balance;word-break:keep-all}
-    .sec-head p:not(.eyebrow){color:var(--muted);font-size:17px;line-height:1.55;margin:0 auto;max-width:620px;word-break:keep-all}
-    .modes{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-    .modes .card{min-height:0}
-    .modes h3{font-size:22px;letter-spacing:-.03em;margin:22px 0 8px}
-    .strip{height:76px;border:1px solid var(--line);border-radius:14px;background:rgba(28,32,42,.92);display:flex;align-items:center;justify-content:center;gap:10px}
-    .strip img{width:40px;height:40px;display:block}
-    .iconset{display:flex;flex-wrap:wrap;justify-content:center;gap:22px 30px;margin:34px 0 0;padding:0;list-style:none}
-    .iconset li{width:92px;text-align:center;color:var(--muted);font-size:12.5px;font-weight:600}
-    .iconset img{width:56px;height:56px;display:block;margin:0 auto 9px}
-    .icons-note{text-align:center;margin:28px 0 0}
-    .terminal{margin-top:14px;background:#05070a;border:1px solid var(--line);border-radius:20px;padding:26px;overflow-x:auto}
-    .terminal code{font-family:var(--mono);font-size:14px;line-height:2;white-space:nowrap}
-    .terminal .p{color:var(--mint)} .terminal .c{color:#667085}
-    .closing{text-align:center;padding:96px 0 84px}
-    .closing h2{font-size:clamp(34px,5vw,56px);letter-spacing:-.04em;line-height:1.1;margin:0 0 28px;text-wrap:balance;word-break:keep-all}
-    .oses{display:flex;justify-content:center;gap:52px;margin:0 0 32px;padding:0;list-style:none}
-    .oses li{min-width:84px;display:flex;flex-direction:column;align-items:center}
-    .oses svg{width:44px;height:44px;margin-bottom:12px}
-    .oses b{font-size:15px}
-    .oses span{color:var(--muted);font-size:12.5px;margin-top:3px}
-    .cta{display:inline-flex;align-items:center;justify-content:center;min-height:56px;padding:0 34px;border-radius:16px;background:var(--mint);color:#04110e;font-size:17px;font-weight:800;transition:transform .12s ease,filter .2s ease}
-    .cta:hover{filter:brightness(1.07)} .cta:active{transform:scale(.98)}
-    footer{border-top:1px solid var(--line);padding:26px 0 36px;color:#6f7a8d;font-size:13px;display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap}
-    footer a:hover{color:var(--text)}
-    @media(max-width:760px){
-      .wrap{width:calc(100% - 32px)} header{padding-top:48px}
-      .install{flex-direction:column}.install button{width:100%}
-      .oses{gap:22px}.cta{width:100%}
-      .cards,.modes{grid-template-columns:1fr}.card{min-height:0}.card h2{margin-top:24px}
-    }
-    @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}html{scroll-behavior:auto}}
-    @media(max-width:350px){.navlinks{gap:13px}}
-  </style>
-</head>
-<body>
-  <div class="wrap">
-    <nav aria-label="주요 메뉴">
-      <a class="logo" href="./" aria-label="oct 홈"><img class="mark" src="assets/logo.svg" alt="" aria-hidden="true">oct</a>
-      <div class="navlinks">
-        <a href="./" aria-current="page">소개</a>
-        <a href="#features">기능</a>
-        <a href="download.html">다운로드</a>
-        <a href="https://github.com/suho-han/one-click-ai-tools">GitHub</a>
-      </div>
-    </nav>
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>oct — 모든 AI 코딩 한도를 메뉴바에서</title><meta name="description" content="Claude Code, Codex 등 AI 코딩 CLI의 남은 쿼터와 리셋 시간을 메뉴바에서 확인하고, 전부 한 번에 업데이트하세요."><meta name="theme-color" content="#080a10"><meta property="og:type" content="website"><meta property="og:locale" content="ko_KR"><meta property="og:title" content="oct — 모든 AI 코딩 한도를 메뉴바에서"><meta property="og:description" content="남은 쿼터, 리셋 시간, 업데이트까지 한곳에서."><meta property="og:url" content="https://suho-han.github.io/one-click-ai-tools/"><meta property="og:image" content="https://suho-han.github.io/one-click-ai-tools/assets/og.png"><link rel="icon" href="assets/logo.svg"><style>
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,"Apple SD Gothic Neo","Noto Sans CJK KR",sans-serif;background:#080a10;color:#eef2f8;overflow-x:hidden}
+.glow{position:absolute;inset:0;background:radial-gradient(620px 330px at 50% -60px,rgba(112,72,232,.42),transparent 65%),radial-gradient(500px 300px at 88% 32%,rgba(25,113,194,.22),transparent 60%);pointer-events:none}
+.wrap{position:relative;max-width:1020px;margin:auto;padding:28px 24px 70px}
+nav{display:flex;justify-content:space-between;align-items:center;font-weight:800;font-size:18px}nav a{color:#b197fc;text-decoration:none;font-size:14px}
+.badge{display:inline-block;margin:64px 0 18px;padding:5px 12px;border:1px solid #3a2f63;border-radius:99px;color:#c5b3ff;font-size:13px;background:rgba(112,72,232,.14)}
+h1{font-size:54px;line-height:1.16;margin:0;letter-spacing:-1px}
+.grad{background:linear-gradient(90deg,#b197fc,#74c0fc,#63e6be,#ffd43b);background-size:200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:grad 4s linear infinite}
+@keyframes grad{to{background-position:200% 0}}
+.sub{color:#a8b3c7;font-size:17px;margin:18px 0 28px}
+.btn{display:inline-block;padding:14px 30px;border-radius:14px;color:#fff;font-weight:800;text-decoration:none;background:linear-gradient(110deg,#5f3dc4 35%,#9775fa 50%,#5f3dc4 65%);background-size:200% 100%;animation:grad 2.2s linear infinite;box-shadow:0 8px 32px rgba(112,72,232,.45)}
+code.install{display:inline-block;margin-left:12px;padding:13px 18px;background:#10141f;border:1px solid #262f47;border-radius:14px;color:#a5d8ff;font-size:14px}
+.menubar{margin:52px auto 0;max-width:820px;background:rgba(20,24,38,.72);backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.14);border-radius:16px;padding:16px 20px;display:flex;justify-content:space-between;align-items:center;gap:14px;box-shadow:0 24px 60px rgba(0,0,0,.5);flex-wrap:wrap}
+.prov{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:700}.ring{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-size:10px;background:conic-gradient(var(--c,#9775fa) var(--p),#262f47 0);box-shadow:0 0 14px color-mix(in srgb,var(--c,#9775fa) 45%,transparent)}
+.ring i{width:26px;height:26px;border-radius:50%;background:#141926;display:grid;place-items:center;font-style:normal;font-weight:800;color:var(--c,#fff)}
+.marquee{margin:46px -24px 0;overflow:hidden;-webkit-mask-image:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent);mask-image:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent)}
+.track{display:flex;gap:12px;width:max-content;animation:scroll 28s linear infinite}
+@keyframes scroll{to{transform:translateX(-50%)}}
+.chip{display:inline-flex;align-items:center;gap:8px;padding:8px 16px 8px 10px;border:1px solid color-mix(in srgb,var(--c) 55%,transparent);border-radius:99px;background:color-mix(in srgb,var(--c) 14%,#10121f);color:#f2f4fa;white-space:nowrap;font-size:14px;font-weight:700}
+.logo{width:22px;height:22px;border-radius:7px;display:grid;place-items:center;background:var(--c);color:#fff;font-size:12px;font-weight:900;flex:none}
+.logo svg{width:14px;height:14px;fill:#fff}
+.prov .logo{width:26px;height:26px;border-radius:8px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:52px}
+.card{background:rgba(255,255,255,.055);backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,.12);border-radius:18px;padding:22px}
+.num{font-size:42px;font-weight:800}.num .unit{font-size:22px;font-weight:700;margin-left:2px;letter-spacing:-.5px}.card p{color:#9aa7bd;margin:6px 0 0;font-size:14px;line-height:1.55}
+.card h3{margin:0 0 8px;font-size:17px}.card.accent{border-top:3px solid var(--c)} .dots{display:flex;gap:6px;margin-top:14px}.dots i{width:10px;height:10px;border-radius:50%;background:var(--c)}.card small{color:#8b96ab;letter-spacing:1px;font-weight:700}
+.term{margin-top:16px;background:rgba(13,16,26,.85);border:1px solid rgba(255,255,255,.12);border-radius:18px;padding:22px 26px;font-family:ui-monospace,Menlo,monospace;font-size:15px;line-height:2;color:#c9d6f2}
+.term b{color:#63e6be}.term span{color:#77839a}
+.reveal{animation:revealIn .8s ease both}@keyframes revealIn{from{opacity:0;filter:blur(8px);transform:translateY(16px)}to{opacity:1;filter:none;transform:none}}
 
-    <header>
-      <p class="eyebrow">AI coding limits + updates</p>
-      <h1>모든 AI 코딩 한도를,<br><em>메뉴바에서.</em></h1>
-      <p class="sub">남은 쿼터와 리셋 시간을 확인하고,<br>AI 코딩 CLI를 전부 한 번에 업데이트하세요.</p>
+.qrings{display:flex;gap:14px;margin-top:16px}
+.qring{position:relative;width:52px;height:52px}
+.qring svg{width:52px;height:52px;transform:rotate(-90deg)}
+.qring circle{fill:none;stroke-width:5;stroke-linecap:round}
+.qring .bg{stroke:#262f47}
+.qring .fg{stroke:var(--c);stroke-dasharray:138.2;stroke-dashoffset:138.2;transition:stroke-dashoffset 1.4s cubic-bezier(.22,1,.36,1)}
+.qrings.in .fg{stroke-dashoffset:calc(138.2*(1 - var(--p)))}
+.qring b{position:absolute;inset:0;display:grid;place-items:center;font-size:12px;color:var(--c)}
+.qring small{position:absolute;left:50%;transform:translateX(-50%);bottom:-16px;font-size:10px;letter-spacing:0;color:#8b96ab;white-space:nowrap}
+.card.quota{padding-bottom:36px}
+.miniterm{margin-top:14px;background:rgba(13,16,26,.8);border:1px solid rgba(255,255,255,.1);border-radius:10px;padding:10px 12px;font-family:ui-monospace,Menlo,monospace;font-size:12px;line-height:1.9;color:#c9d6f2;min-height:76px}
+.miniterm .line{opacity:0;transform:translateY(4px);transition:opacity .35s,transform .35s;white-space:nowrap;overflow:hidden}
+.miniterm .line.show{opacity:1;transform:none}
+.miniterm b{color:#63e6be}.miniterm .ok{color:#63e6be}
+.term .tline{opacity:0;transform:translateY(4px);transition:opacity .4s,transform .4s}
+.term .tline.show{opacity:1;transform:none}
+.cursor{display:inline-block;width:8px;height:15px;background:#63e6be;vertical-align:-2px;animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+@media(prefers-reduced-motion:reduce){.qring .fg{transition:none}.miniterm .line,.term .tline{opacity:1;transform:none}}
+footer{margin-top:52px;color:#77839a;font-size:13px;text-align:center;line-height:1.7}
 
-      <div class="install" aria-label="설치 명령">
-        <code>brew install suho-han/tap/oct</code>
-        <button type="button" data-copy aria-live="polite">복사</button>
-      </div>
-      <p class="meta">free / open source / 메뉴바 앱은 macOS 전용</p>
+@media(max-width:640px){
+.wrap{padding:20px 20px 56px}
+.badge{margin-top:40px;font-size:12px}
+h1{font-size:36px;line-height:1.24;letter-spacing:-.5px;word-break:keep-all}
+.sub{font-size:15px;line-height:1.6}
+.btn{display:block;text-align:center}
+code.install{display:block;margin:10px 0 0;text-align:center;font-size:13px;padding:12px 10px;white-space:nowrap;overflow-x:auto}
+.menubar{margin-top:32px;padding:14px;display:grid;grid-template-columns:1fr 1fr;gap:14px 10px}
+.prov{font-size:13px;gap:6px}
+.marquee{margin:32px -20px 0}
+.stats{grid-template-columns:1fr;gap:12px;margin-top:32px}
+.card{padding:18px}.num{font-size:34px}
+.term{padding:16px;font-size:13px;line-height:1.9;overflow-x:auto;white-space:nowrap}
+}
+</style></head><body><div class="glow"></div><div class="wrap">
+<nav><span>oct</span><a href="download.html">다운로드</a> <a href="https://github.com/suho-han/one-click-ai-tools">GitHub</a></nav>
+<span class="badge">macOS 메뉴바 · CLI · Windows CLI</span>
+<h1>모든 AI 코딩 한도를<br><span class="grad">메뉴바에서</span></h1>
+<p class="sub">Claude Code부터 Codex까지, 남은 쿼터와 업데이트를 한눈에.</p>
+<a class="btn" href="download.html">지금 다운로드</a><code class="install">brew install suho-han/tap/oct</code>
 
-      <ul class="providers" aria-label="지원 도구">
-        <li><img src="docs/images/logos/claude-code.svg" width="20" height="20" alt="" loading="lazy">Claude Code</li>
-        <li><img src="docs/images/logos/codex.svg" width="20" height="20" alt="" loading="lazy">Codex</li>
-        <li><img src="docs/images/logos/copilot.svg" width="20" height="20" alt="" loading="lazy">Copilot</li>
-        <li><img src="docs/images/logos/cursor.svg" width="20" height="20" alt="" loading="lazy">Cursor</li>
-        <li><img src="docs/images/logos/opencode.svg" width="20" height="20" alt="" loading="lazy">OpenCode</li>
-        <li><img src="docs/images/logos/antigravity.svg" width="20" height="20" alt="" loading="lazy">Antigravity</li>
-        <li><img src="docs/images/logos/kimi.svg" width="20" height="20" alt="" loading="lazy">Kimi</li>
-        <li><img src="docs/images/logos/qwen.svg" width="20" height="20" alt="" loading="lazy">Qwen</li>
-        <li><img src="docs/images/logos/commandcode.svg" width="20" height="20" alt="" loading="lazy">Command Code</li>
-        <li><img src="docs/images/logos/minimax.svg" width="20" height="20" alt="" loading="lazy">MiniMax</li>
-        <li><img src="docs/images/logos/openrouter.svg" width="20" height="20" alt="" loading="lazy">OpenRouter</li>
-        <li><img src="docs/images/logos/grok.svg" width="20" height="20" alt="" loading="lazy">Grok</li>
-        <li><img src="docs/images/logos/zai.svg" width="20" height="20" alt="" loading="lazy">Z.ai</li>
-        <li><img src="docs/images/logos/deepseek.svg" width="20" height="20" alt="" loading="lazy">DeepSeek</li>
-      </ul>
+<div class="menubar reveal">
+<span class="prov" style="--c:#D97757"><span class="logo"><svg viewBox="0 0 24 24"><path d="M12 2v20M2 12h20M5 5l14 14M19 5L5 19" stroke="#fff" stroke-width="2.6" stroke-linecap="round" fill="none"/></svg></span><span class="ring" style="--p:72%"><i>72</i></span>Claude Code</span>
+<span class="prov" style="--c:#10A37F"><span class="logo"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="none" stroke="#fff" stroke-width="2.4"/><circle cx="12" cy="12" r="2.6"/></svg></span><span class="ring" style="--p:45%"><i>45</i></span>Codex</span>
+<span class="prov" style="--c:#8534F3"><span class="logo"><svg viewBox="0 0 24 24"><path d="M12 2l2.2 7.8L22 12l-7.8 2.2L12 22l-2.2-7.8L2 12l7.8-2.2z"/></svg></span><span class="ring" style="--p:88%"><i>88</i></span>Copilot</span>
+<span class="prov" style="--c:#e8e8e8"><span class="logo" style="background:#222;border:1px solid #444"><svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z" fill="none" stroke="#fff" stroke-width="2.2"/><path d="M12 12l8-4.5M12 12L4 7.5M12 12v9" stroke="#fff" stroke-width="2.2" fill="none"/></svg></span><span class="ring" style="--p:31%"><i>31</i></span>Cursor</span>
+</div>
 
-      <div class="shot" role="img" aria-label="oct 메뉴바 팝오버에서 Claude Code, Codex, Antigravity, Copilot의 남은 쿼터와 리셋 시간을 보여주는 화면">
-        <div class="menubar" aria-hidden="true">
-          <span class="apple"></span><span class="app">Finder</span>
-          <span class="menu">File</span><span class="menu">Edit</span><span class="menu">View</span><span class="menu">Go</span><span class="menu">Window</span><span class="menu">Help</span>
-          <span class="status">
-            <span class="octitem"><img src="assets/menubar-icons/claude-code.png" alt=""><img src="assets/menubar-icons/codex.png" alt=""><img src="assets/menubar-icons/antigravity.png" alt=""><img src="assets/menubar-icons/copilot.png" alt=""></span>
-            <span class="clocktxt" data-clock>오후 5:58</span>
-          </span>
-        </div>
-        <div class="popover" aria-hidden="true">
-          <div class="pop-head"><h3>One Click AI Tools<span>v0.1.12-beta.2</span></h3><p>4 providers / 4 ok / 0 warn / 0 error</p></div>
-          <div class="pop-sec">Providers (remaining usage)<span>4</span></div>
-          <div class="pop-grid">
-            <div class="pcard claude"><div class="pcard-head"><img src="docs/images/logos/claude-code.svg" alt=""><b>claude-code</b><span class="plan">/ max</span><span class="ok">OK</span></div><div class="prow"><span class="lbl">5h</span><span class="track"><i style="--w:66.0%"></i></span><span class="val">66.0%</span><span class="reset">1h 59m</span></div><div class="prow"><span class="lbl">7d</span><span class="track"><i style="--w:42.0%"></i></span><span class="val">42.0%</span><span class="reset">2d 23h</span></div><div class="prow"><span class="lbl">Fable</span><span class="track"><i style="--w:79.0%"></i></span><span class="val">79.0%</span><span class="reset">2d 23h</span></div></div>
-            <div class="pcard codex"><div class="pcard-head"><img src="docs/images/logos/codex.svg" alt=""><b>codex</b><span class="plan">/ plus</span><span class="ok">OK</span></div><div class="prow"><span class="lbl">5h</span><span class="track"><i style="--w:53.0%"></i></span><span class="val">53.0%</span><span class="reset">2h 59m</span></div><div class="prow"><span class="lbl">7d</span><span class="track"><i style="--w:78.0%"></i></span><span class="val">78.0%</span><span class="reset">4d 23h</span></div></div>
-            <div class="pcard antigravity"><div class="pcard-head"><img src="docs/images/logos/antigravity.svg" alt=""><b>antigravity</b><span class="ok">OK</span></div><div class="prow"><span class="lbl">Claude/GPT 5h</span><span class="track"><i style="--w:88.0%"></i></span><span class="val">88.0%</span><span class="reset">3h 59m</span></div><div class="prow"><span class="lbl">Claude/GPT 7d</span><span class="track"><i style="--w:60.0%"></i></span><span class="val">60.0%</span><span class="reset">1d 23h</span></div><div class="prow"><span class="lbl">Gemini 5h</span><span class="track"><i style="--w:70.0%"></i></span><span class="val">70.0%</span><span class="reset">59m</span></div><div class="prow"><span class="lbl">Gemini 7d</span><span class="track"><i style="--w:82.0%"></i></span><span class="val">82.0%</span><span class="reset">3d 23h</span></div></div>
-            <div class="pcard copilot"><div class="pcard-head"><img src="docs/images/logos/copilot.svg" alt=""><b>copilot</b><span class="plan">/ individual</span><span class="ok">OK</span></div><div class="prow"><span class="lbl">quota</span><span class="track"><i style="--w:79.7%"></i></span><span class="val">79.7%</span><span class="reset">18d 23h</span></div></div>
-          </div>
-          <div class="pop-foot"><div>Last refresh<b data-refresh>17:58:09</b></div><div>Next refresh<b data-next>17:59:09</b></div></div>
-          <p class="pop-auto">↻&ensp;Auto refresh: every 1m</p>
-        </div>
-      </div>
-    </header>
+<div class="marquee"><div class="track" id="track"></div></div>
 
-    <main>
-      <section id="icons" aria-labelledby="icons-title">
-        <div class="sec-head">
-          <p class="eyebrow">Several Providers</p>
-          <h2 id="icons-title">여러 프로바이더를, 한곳에서.</h2>
-          <p>Claude Code, Codex, Copilot, Cursor 등 14개 프로바이더를 지원합니다. 쓰는 것만 골라 메뉴바에서 함께 확인하세요.</p>
-        </div>
-        <div class="modes">
-          <article class="card">
-            <div class="strip" aria-hidden="true"><img src="assets/menubar-icons/claude-code.png" alt=""></div>
-            <h3>자주 쓰는 것 하나</h3>
-            <p>최근 24시간 동안 가장 많이 쓴 프로바이더로 아이콘이 알아서 바뀝니다.</p>
-          </article>
-          <article class="card">
-            <div class="strip" aria-hidden="true"><img src="assets/menubar-icons/claude-code.png" alt=""><img src="assets/menubar-icons/codex.png" alt=""><img src="assets/menubar-icons/antigravity.png" alt=""><img src="assets/menubar-icons/copilot.png" alt=""></div>
-            <h3>전부 나란히</h3>
-            <p>사용량이 확인되는 프로바이더를 메뉴바에 한 줄로 모두 표시합니다.</p>
-          </article>
-        </div>
-        <ul class="iconset" aria-label="프로바이더별 메뉴바 아이콘">
-          <li><img src="assets/menubar-icons/claude-code.png" width="56" height="56" alt="" loading="lazy">Claude Code</li>
-          <li><img src="assets/menubar-icons/codex.png" width="56" height="56" alt="" loading="lazy">Codex</li>
-          <li><img src="assets/menubar-icons/antigravity.png" width="56" height="56" alt="" loading="lazy">Antigravity</li>
-          <li><img src="assets/menubar-icons/copilot.png" width="56" height="56" alt="" loading="lazy">Copilot</li>
-          <li><img src="assets/menubar-icons/cursor.png" width="56" height="56" alt="" loading="lazy">Cursor</li>
-          <li><img src="assets/menubar-icons/opencode.png" width="56" height="56" alt="" loading="lazy">OpenCode</li>
-          <li><img src="assets/menubar-icons/commandcode.png" width="56" height="56" alt="" loading="lazy">Command Code</li>
-        </ul>
-        <p class="meta icons-note"><a href="https://github.com/suho-han/one-click-ai-tools/releases/tag/v0.1.12-beta.2">v0.1.12-beta.2</a>부터 / 테두리는 남은 주간 한도 (없으면 기본 쿼터) / 예시 데이터</p>
-      </section>
+<div class="stats">
+<div class="card reveal"><div class="num"><span data-count="14">0</span><span class="unit">개</span></div><p>프로바이더 지원 — 쓰는 것만 골라 표시</p><div class="dots"><i style="--c:#D97757"></i><i style="--c:#10A37F"></i><i style="--c:#4285F4"></i><i style="--c:#8534F3"></i><i style="--c:#f59e0b"></i><i style="--c:#22c55e"></i></div></div>
+<div class="card quota reveal"><small>QUOTA</small><h3>남은 만큼, 한눈에</h3><p>쿼터와 리셋까지 남은 시간을 메뉴바·터미널에서</p><div class="qrings"><span class="qring" style="--c:#D97757;--p:0.72"><svg viewBox="0 0 52 52"><circle class="bg" cx="26" cy="26" r="22"/><circle class="fg" cx="26" cy="26" r="22"/></svg><b>72</b><small>Claude</small></span><span class="qring" style="--c:#10A37F;--p:0.45"><svg viewBox="0 0 52 52"><circle class="bg" cx="26" cy="26" r="22"/><circle class="fg" cx="26" cy="26" r="22"/></svg><b>45</b><small>Codex</small></span><span class="qring" style="--c:#8534F3;--p:0.88"><svg viewBox="0 0 52 52"><circle class="bg" cx="26" cy="26" r="22"/><circle class="fg" cx="26" cy="26" r="22"/></svg><b>88</b><small>Copilot</small></span></div></div>
+<div class="card reveal"><small>UPDATE</small><h3>전부, 한 번에</h3><p>설치된 AI 코딩 CLI를 감지해 한 번에 업데이트</p><div class="miniterm"><div class="line"><b>$</b> oct agent-update</div><div class="line">claude-code <span class="ok">✓ 최신</span></div><div class="line">codex <span class="ok">✓ 업데이트 완료</span> <span class="cursor"></span></div></div></div>
+</div>
 
-      <section id="features" aria-label="주요 기능">
-        <div class="cards">
-          <article class="card">
-            <span class="num">01 / QUOTA</span>
-            <div class="gfx" aria-hidden="true">
-              <div class="qrow"><img src="docs/images/logos/claude-code.svg" alt=""><span class="track"><i style="--w:66%"></i></span>66%</div>
-              <div class="qrow"><img src="docs/images/logos/codex.svg" alt=""><span class="track"><i style="--w:53%"></i></span>53%</div>
-              <div class="qrow"><img src="docs/images/logos/antigravity.svg" alt=""><span class="track"><i style="--w:80%"></i></span>80%</div>
-            </div>
-            <h2>남은 만큼, 한눈에</h2>
-            <p>프로바이더별 쿼터와 리셋까지 남은 시간을 메뉴바와 터미널에서 확인합니다.</p>
-          </article>
-          <article class="card">
-            <span class="num">02 / UPDATE</span>
-            <div class="gfx" aria-hidden="true">
-              <div class="urow"><img src="docs/images/logos/claude-code.svg" alt=""><span class="uname">claude-code</span><span class="track"><i style="--w:100%"></i></span><span class="status"><span class="spin"></span><span class="done">✓</span></span></div>
-              <div class="urow"><img src="docs/images/logos/codex.svg" alt=""><span class="uname">codex</span><span class="track"><i style="--w:100%"></i></span><span class="status"><span class="spin"></span><span class="done">✓</span></span></div>
-              <div class="urow"><img src="docs/images/logos/cursor.svg" alt=""><span class="uname">cursor</span><span class="track"><i style="--w:100%"></i></span><span class="status"><span class="spin"></span><span class="done">✓</span></span></div>
-            </div>
-            <h2>전부, 한 번에</h2>
-            <p>설치된 AI 코딩 CLI를 감지해 각자에게 맞는 방식으로 업데이트합니다.</p>
-          </article>
-          <article class="card">
-            <span class="num">03 / SCHEDULE</span>
-            <div class="gfx sched" aria-hidden="true">
-              <svg class="clock" viewBox="0 0 84 96"><ellipse class="bell bell-l" cx="20" cy="18" rx="13" ry="8" transform="rotate(-32 20 18)"/><ellipse class="bell bell-r" cx="64" cy="18" rx="13" ry="8" transform="rotate(32 64 18)"/><line class="hammer" x1="42" y1="30" x2="42" y2="14"/><circle class="hammer-dot" cx="42" cy="12" r="4"/><line class="leg" x1="26" y1="80" x2="19" y2="92"/><line class="leg" x1="58" y1="80" x2="65" y2="92"/><circle class="face" cx="42" cy="52" r="32"/><line class="tick" x1="42" y1="22" x2="42" y2="27" transform="rotate(0 42 52)"/><line class="tick" x1="42" y1="22" x2="42" y2="27" transform="rotate(30 42 52)"/><line class="tick" x1="42" y1="22" x2="42" y2="27" transform="rotate(60 42 52)"/><line class="tick" x1="42" y1="22" x2="42" y2="27" transform="rotate(90 42 52)"/><line class="tick" x1="42" y1="22" x2="42" y2="27" transform="rotate(120 42 52)"/><line class="tick" x1="42" y1="22" x2="42" y2="27" transform="rotate(150 42 52)"/><line class="tick" x1="42" y1="22" x2="42" y2="27" transform="rotate(180 42 52)"/><line class="tick" x1="42" y1="22" x2="42" y2="27" transform="rotate(210 42 52)"/><line class="tick" x1="42" y1="22" x2="42" y2="27" transform="rotate(240 42 52)"/><line class="tick" x1="42" y1="22" x2="42" y2="27" transform="rotate(270 42 52)"/><line class="tick" x1="42" y1="22" x2="42" y2="27" transform="rotate(300 42 52)"/><line class="tick" x1="42" y1="22" x2="42" y2="27" transform="rotate(330 42 52)"/><line class="hand hand-h" x1="42" y1="52" x2="42" y2="36"/><line class="hand hand-m" x1="42" y1="52" x2="42" y2="28"/><circle class="pin" cx="42" cy="52" r="3.5"/></svg>
-              <div class="when"><b>02:00</b><br><span class="dot"></span>매일 자동 실행</div>
-            </div>
-            <h2>잊어도, 알아서</h2>
-            <p>업데이트와 세션 점검을 예약해 두면 정해진 시간에 자동으로 실행됩니다.</p>
-          </article>
-        </div>
+<div class="term reveal"><div class="tline"><b>$</b> oct usage <span># 남은 쿼터 확인</span></div><div class="tline"><b>$</b> oct agent-update <span># 전부 업데이트</span></div><div class="tline"><b>$</b> oct menubar <span># 메뉴바에 상시 표시</span> <span class="cursor"></span></div></div>
 
-        <div class="terminal" aria-label="oct 명령 예시">
-          <code>
-            <span class="p">$</span> oct config<br>
-            <span class="p">$</span> oct agent-update <span class="c"># 전부 업데이트</span><br>
-            <span class="p">$</span> oct usage <span class="c"># 남은 쿼터 확인</span><br>
-            <span class="p">$</span> oct menubar <span class="c"># 메뉴바에 상시 표시</span>
-          </code>
-        </div>
-      </section>
+<footer>메뉴바 앱은 macOS 전용 · Windows/Linux는 CLI · 별도 계정 없이 기존 로그인 재사용 · MIT</footer>
+</div>
+<script>
+const P=[
+["Claude Code","#D97757","C"],["Codex","#10A37F","◍"],["Antigravity","#4285F4","A"],
+["Copilot","#8534F3","✦"],["Cursor","#9a9a9a","⬡"],["Gemini","#4796E3","✧"],
+["OpenCode","#f59e0b","O"],["Command Code","#22c55e",">_"]];
+const chip=([n,c,l])=>`<span class="chip" style="--c:${c}"><span class="logo">${l}</span>${n}</span>`;
+document.getElementById("track").innerHTML=[...P,...P,...P].map(chip).join("");
+const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add("in");io.unobserve(e.target)}}),{threshold:.2});
+document.querySelectorAll(".reveal").forEach(el=>io.observe(el));
+document.querySelectorAll("[data-count]").forEach(el=>{const end=+el.dataset.count;let n=0;const t=setInterval(()=>{n++;el.textContent=n;if(n>=end)clearInterval(t)},80)});
+setTimeout(()=>document.querySelectorAll('.reveal').forEach(el=>el.classList.add('in')),1800);setTimeout(()=>document.querySelectorAll(".reveal").forEach(el=>{if(el.getBoundingClientRect().top<innerHeight)el.classList.add("in")}),60);
 
-      <section class="closing">
-        <h2>Mac 메뉴바에서,<br>한도도 업데이트도 한눈에.</h2>
-        <ul class="oses" aria-label="다운로드 가능한 OS">
-          <li><svg viewBox="0 0 24 24" width="36" height="36" fill="#f4f6fb" aria-hidden="true"><path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></svg><b>macOS</b><span>메뉴바 + CLI</span></li>
-          <li><svg viewBox="0 0 24 24" width="34" height="34" fill="#4da3ff" aria-hidden="true"><path d="M3 5.5 10.5 4.4v7.1H3zM12 4.2 21 3v8.5h-9zM3 13.5h7.5v7.1L3 19.5zM12 13.5h9V22l-9-1.2z"/></svg><b>Windows</b><span>CLI</span></li>
-          <li><svg viewBox="0 0 24 24" width="36" height="36" fill="#fcc624" aria-hidden="true"><path d="M12.504 0c-.155 0-.315.008-.48.021-4.226.333-3.105 4.807-3.17 6.298-.076 1.092-.3 1.953-1.05 3.02-.885 1.051-2.127 2.75-2.716 4.521-.278.832-.41 1.684-.287 2.489a.424.424 0 00-.11.135c-.26.268-.45.6-.663.839-.199.199-.485.267-.797.4-.313.136-.658.269-.864.68-.09.189-.136.394-.132.602 0 .199.027.4.055.536.058.399.116.728.04.97-.249.68-.28 1.145-.106 1.484.174.334.535.47.94.601.81.2 1.91.135 2.774.6.926.466 1.866.67 2.616.47.526-.116.97-.464 1.208-.946.587-.003 1.23-.269 2.26-.334.699-.058 1.574.267 2.577.2.025.134.063.198.114.333l.003.003c.391.778 1.113 1.132 1.884 1.071.771-.06 1.592-.536 2.257-1.306.631-.765 1.683-1.084 2.378-1.503.348-.199.629-.469.649-.853.023-.4-.2-.811-.714-1.376v-.097l-.003-.003c-.17-.2-.25-.535-.338-.926-.085-.401-.182-.786-.492-1.046h-.003c-.059-.054-.123-.067-.188-.135a.357.357 0 00-.19-.064c.431-1.278.264-2.55-.173-3.694-.533-1.41-1.465-2.638-2.175-3.483-.796-1.005-1.576-1.957-1.56-3.368.026-2.152.236-6.133-3.544-6.139zm.529 3.405h.013c.213 0 .396.062.584.198.19.135.33.332.438.533.105.259.158.459.166.724 0-.02.006-.04.006-.06v.105a.086.086 0 01-.004-.021l-.004-.024a1.807 1.807 0 01-.15.706.953.953 0 01-.213.335.71.71 0 00-.088-.042c-.104-.045-.198-.064-.284-.133a1.312 1.312 0 00-.22-.066c.05-.06.146-.133.183-.198.053-.128.082-.264.088-.402v-.02a1.21 1.21 0 00-.061-.4c-.045-.134-.101-.2-.183-.333-.084-.066-.167-.132-.267-.132h-.016c-.093 0-.176.03-.262.132a.8.8 0 00-.205.334 1.18 1.18 0 00-.09.4v.019c.002.089.008.179.02.267-.193-.067-.438-.135-.607-.202a1.635 1.635 0 01-.018-.2v-.02a1.772 1.772 0 01.15-.768c.082-.22.232-.406.43-.533a.985.985 0 01.594-.2zm-2.962.059h.036c.142 0 .27.048.399.135.146.129.264.288.344.465.09.199.14.4.153.667v.004c.007.134.006.2-.002.266v.08c-.03.007-.056.018-.083.024-.152.055-.274.135-.393.2.012-.09.013-.18.003-.267v-.015c-.012-.133-.04-.2-.082-.333a.613.613 0 00-.166-.267.248.248 0 00-.183-.064h-.021c-.071.006-.13.04-.186.132a.552.552 0 00-.12.27.944.944 0 00-.023.33v.015c.012.135.037.2.08.334.046.134.098.2.166.268.01.009.02.018.034.024-.07.057-.117.07-.176.136a.304.304 0 01-.131.068 2.62 2.62 0 01-.275-.402 1.772 1.772 0 01-.155-.667 1.759 1.759 0 01.08-.668 1.43 1.43 0 01.283-.535c.128-.133.26-.2.418-.2zm1.37 1.706c.332 0 .733.065 1.216.399.293.2.523.269 1.052.468h.003c.255.136.405.266.478.399v-.131a.571.571 0 01.016.47c-.123.31-.516.643-1.063.842v.002c-.268.135-.501.333-.775.465-.276.135-.588.292-1.012.267a1.139 1.139 0 01-.448-.067 3.566 3.566 0 01-.322-.198c-.195-.135-.363-.332-.612-.465v-.005h-.005c-.4-.246-.616-.512-.686-.71-.07-.268-.005-.47.193-.6.224-.135.38-.271.483-.336.104-.074.143-.102.176-.131h.002v-.003c.169-.202.436-.47.839-.601.139-.036.294-.065.466-.065zm2.8 2.142c.358 1.417 1.196 3.475 1.735 4.473.286.534.855 1.659 1.102 3.024.156-.005.33.018.513.064.646-1.671-.546-3.467-1.089-3.966-.22-.2-.232-.335-.123-.335.59.534 1.365 1.572 1.646 2.757.13.535.16 1.104.021 1.67.067.028.135.06.205.067 1.032.534 1.413.938 1.23 1.537v-.043c-.06-.003-.12 0-.18 0h-.016c.151-.467-.182-.825-1.065-1.224-.915-.4-1.646-.336-1.77.465-.008.043-.013.066-.018.135-.068.023-.139.053-.209.064-.43.268-.662.669-.793 1.187-.13.533-.17 1.156-.205 1.869v.003c-.02.334-.17.838-.319 1.35-1.5 1.072-3.58 1.538-5.348.334a2.645 2.645 0 00-.402-.533 1.45 1.45 0 00-.275-.333c.182 0 .338-.03.465-.067a.615.615 0 00.314-.334c.108-.267 0-.697-.345-1.163-.345-.467-.931-.995-1.788-1.521-.63-.4-.986-.87-1.15-1.396-.165-.534-.143-1.085-.015-1.645.245-1.07.873-2.11 1.274-2.763.107-.065.037.135-.408.974-.396.751-1.14 2.497-.122 3.854a8.123 8.123 0 01.647-2.876c.564-1.278 1.743-3.504 1.836-5.268.048.036.217.135.289.202.218.133.38.333.59.465.21.201.477.335.876.335.039.003.075.006.11.006.412 0 .73-.134.997-.268.29-.134.52-.334.74-.4h.005c.467-.135.835-.402 1.044-.7zm2.185 8.958c.037.6.343 1.245.882 1.377.588.134 1.434-.333 1.791-.765l.211-.01c.315-.007.577.01.847.268l.003.003c.208.199.305.53.391.876.085.4.154.78.409 1.066.486.527.645.906.636 1.14l.003-.007v.018l-.003-.012c-.015.262-.185.396-.498.595-.63.401-1.746.712-2.457 1.57-.618.737-1.37 1.14-2.036 1.191-.664.053-1.237-.2-1.574-.898l-.005-.003c-.21-.4-.12-1.025.056-1.69.176-.668.428-1.344.463-1.897.037-.714.076-1.335.195-1.814.12-.465.308-.797.641-.984l.045-.022zm-10.814.049h.01c.053 0 .105.005.157.014.376.055.706.333 1.023.752l.91 1.664.003.003c.243.533.754 1.064 1.189 1.637.434.598.77 1.131.729 1.57v.006c-.057.744-.48 1.148-1.125 1.294-.645.135-1.52.002-2.395-.464-.968-.536-2.118-.469-2.857-.602-.369-.066-.61-.2-.723-.4-.11-.2-.113-.602.123-1.23v-.004l.002-.003c.117-.334.03-.752-.027-1.118-.055-.401-.083-.71.043-.94.16-.334.396-.4.69-.533.294-.135.64-.202.915-.47h.002v-.002c.256-.268.445-.601.668-.838.19-.201.38-.336.663-.336zm7.159-9.074c-.435.201-.945.535-1.488.535-.542 0-.97-.267-1.28-.466-.154-.134-.28-.268-.373-.335-.164-.134-.144-.333-.074-.333.109.016.129.134.199.2.096.066.215.2.36.333.292.2.68.467 1.167.467.485 0 1.053-.267 1.398-.466.195-.135.445-.334.648-.467.156-.136.149-.267.279-.267.128.016.034.134-.147.332a8.097 8.097 0 01-.69.468zm-1.082-1.583V5.64c-.006-.02.013-.042.029-.05.074-.043.18-.027.26.004.063 0 .16.067.15.135-.006.049-.085.066-.135.066-.055 0-.092-.043-.141-.068-.052-.018-.146-.008-.163-.065zm-.551 0c-.02.058-.113.049-.166.066-.047.025-.086.068-.14.068-.05 0-.13-.02-.136-.068-.01-.066.088-.133.15-.133.08-.031.184-.047.259-.005.019.009.036.03.03.05v.02h.003z"/></svg><b>Linux</b><span>CLI</span></li>
-        </ul>
-        <a class="cta" href="download.html">지금 다운로드</a>
-        <div class="install" aria-label="설치 명령">
-          <code>brew install suho-han/tap/oct</code>
-          <button type="button" data-copy aria-live="polite">복사</button>
-        </div>
-        <p class="meta">메뉴바 앱은 macOS 전용 / 별도 계정 없이 / 기존 CLI 로그인 재사용 / MIT</p>
-      </section>
-    </main>
-
-    <footer>
-      <span>oct — one-click-ai-tools</span>
-      <span>
-        <a href="https://github.com/suho-han/one-click-ai-tools">GitHub</a> /
-        <a href="https://github.com/suho-han/one-click-ai-tools/releases">Releases</a>
-      </span>
-    </footer>
-  </div>
-
-  <script>
-    const fmt=(d)=>d.toTimeString().slice(0,8);
-    const tick=()=>{const n=new Date();
-      document.querySelector('[data-refresh]').textContent=fmt(n);
-      document.querySelector('[data-next]').textContent=fmt(new Date(n.getTime()+60000));
-      document.querySelector('[data-clock]').textContent=n.toLocaleTimeString('ko-KR',{hour:'numeric',minute:'2-digit'});};
-    tick(); setInterval(tick,60000);
-    document.querySelectorAll('[data-copy]').forEach((button) => {
-      button.addEventListener('click', async () => {
-        try {
-          await navigator.clipboard.writeText('brew install suho-han/tap/oct');
-          button.textContent = '복사됨';
-        } catch {
-          button.textContent = '복사 실패';
-        }
-        setTimeout(() => { button.textContent = '복사'; }, 2000);
-      });
-    });
-  </script>
-</body>
-</html>
+const qio=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add("in");qio.unobserve(e.target)}}),{threshold:.4});
+document.querySelectorAll(".qrings").forEach(el=>qio.observe(el));
+function loopLines(sel,step,hold){
+ const lines=[...document.querySelectorAll(sel)];if(!lines.length)return;
+ const run=()=>{lines.forEach(l=>l.classList.remove("show"));
+  lines.forEach((l,i)=>setTimeout(()=>l.classList.add("show"),350+i*step));
+  setTimeout(run,350+lines.length*step+hold)};
+ const tio=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){run();tio.disconnect()}}),{threshold:.3});
+ tio.observe(lines[0].parentElement);
+}
+loopLines(".miniterm .line",650,2600);
+loopLines(".term .tline",700,3200);
+setTimeout(()=>{document.querySelectorAll(".qrings").forEach(el=>{if(el.getBoundingClientRect().top<innerHeight)el.classList.add("in")})},900);
+</script></body></html>
